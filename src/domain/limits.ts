@@ -44,11 +44,11 @@ export const RECORD_LIMITS = {
     pathText: 150,
     note: 400,
     viewTotal: 800,
-    /** つながる言葉: 1〜8語・語 40字・一行 60字 */
+    /** つながる言葉: 1〜8語・語 40字・一行 100字（見本の一行は最も長い物で 80字台だった） */
     relatedMin: 1,
     related: 8,
     relatedTerm: 40,
-    relatedLine: 60,
+    relatedLine: 100,
     /** 記事への道しるべ（コネクタが表に入れる時に切る・落とす） */
     articles: 3,
     articleTitle: 200,
@@ -99,29 +99,29 @@ export const RECORD_LIMITS = {
 
 /**
  * 言葉の決まりの範囲（外れたらコネクタが知らせる。断らない。作り直しの設計の 2.3）と、書く係の決まりの文に書く狙いの字数（target）。
- * 狙いは範囲の真ん中ではなく、合計が本文の範囲に入るように決めた（35＋220＋320＋250＋370＋結び 34＋つながる言葉 4語×約30 ＝ 約1,350字）。
+ * 狙いは範囲の真ん中ではなく、作者が良いとした見本の3語の欄ごとの字数（数だけを測った。2026-11-29）に寄せ、合計が本文の範囲に入るように決めた（32＋230＋320＋270＋380＋結び 34＋つながる言葉 5語×約40 ＝ 約1,470字）。
  * 版の語の数・門・予備・混ぜ方・分野・人の数も置く（コネクタの数の門・決まりの文・依頼文のテストが同じ値を読む）。
  * 割合は百分率の整数で比べる（小数の誤差を入れない）
  */
 export const WORD_NORMS = {
   /** 一言で（30字台） */
-  oneLine: { min: 30, max: 39, target: 35 },
+  oneLine: { min: 30, max: 39, target: 32 },
   /** どういうもの？ */
-  what: { min: 150, max: 250, target: 220 },
+  what: { min: 150, max: 250, target: 230 },
   /** なぜ大事？ */
   why: { min: 200, max: 350, target: 320 },
   /** いま世界では（point の決まった文を含めて数える） */
-  now: { min: 150, max: 300, target: 250 },
+  now: { min: 150, max: 300, target: 270 },
   /** AI の見方（結びの文を除く。立場の名前・言い分・split・得る物と失う物・note の合計） */
-  view: { min: 250, max: 400, target: 370 },
+  view: { min: 250, max: 400, target: 380 },
   /** 立場の数（0 の言葉は note だけで、知らせない） */
   stances: { min: 2, max: 3, target: 2 },
   /** つながる言葉の数 */
-  related: { min: 3, max: 5, target: 4 },
+  related: { min: 3, max: 5, target: 5 },
   /** つながる言葉の一行 */
-  relatedLine: { min: 15, max: 40, target: 25 },
+  relatedLine: { min: 15, max: 50, target: 35 },
   /** 本文（一言で＋どういうもの？＋なぜ大事？＋いま世界では＋AI の見方＋結び＋つながる言葉の語と一行）の合計 */
-  body: { min: 1_300, max: 1_500, target: 1_350 },
+  body: { min: 1_300, max: 1_500, target: 1_450 },
   /** 説明の裏付けの本数（上限は RECORD_LIMITS.word.sources の 4） */
   sources: { min: 0, max: 3 },
   /** 立場どうしの言い分の分量の差（(最大 − 最小) ÷ 最大）。warnPercent を超えたら知らせ、rejectPercent を超えたら断る */
