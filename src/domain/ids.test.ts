@@ -1,10 +1,8 @@
-// 名札（id）の作り方と形（docs/SPEC.md の 7.7 の「名札」・16.3）: 版の id が端末の時差に左右されない、話題の指紋が threadId・createdAt などで
-// 変わらず emphasis が変わると変わる、訂正の id が話題の id で始まり同じ text なら同じ、語の id が全角・半角・大文字・空白の違いで同じ、
-// 短い id（話題 p:＋8字・版 e:）と解き方、30日で消せる id の形（ルールの expirableRecord と同じ）。
-// 段階3: 回の id（'r{YYYYMMDDHHmm}-{4字}'。日本時間・乱数は呼ぶ側。作り物の版の runId と同じ形）
+// 名札（id）の作り方と形（docs/SPEC.md の 7.7 の「名札」・16.3）: 版の id が端末の時差に左右されない、言葉（表 topics の1件）の指紋が
+// createdAt・前に届けた日などで変わらず中身が変わると変わる、訂正の id が言葉の id で始まり同じ text なら同じ、語の id が全角・半角・大文字・
+// 空白の違いで同じ、短い id（言葉 p:＋8字・版 e:）と解き方、30日で消せる id の形（ルールの expirableRecord と同じ）。
+// 段階3: 回の id（'r{YYYYMMDDHHmm}-{4字}'。日本時間・乱数は呼ぶ側）。言葉の見本はこのファイルの中の作り物（〇〇税・https://example.com/… だけ）
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { makeFakeEdition, makeFakeMonth } from '../test/fixtures/fakeEditions'
-import { makeSampleTopic } from '../test/fixtures/sampleTopic'
 import {
   correctionIdOf,
   editionFailIdOf,
@@ -29,8 +27,50 @@ import {
   topicFingerprint,
   topicIdOf,
   topicShortId,
+  TOPIC_ID_EXCLUDED_FIELDS,
 } from './ids'
-import type { TermEntry } from './types'
+import type { TermEntry, WordItem } from './types'
+
+/** 作り物の言葉（形だけ。edit で欄を変えてから、id を中身から作り直す） */
+function makeWord(edit?: (w: WordItem) => void): WordItem {
+  const w: WordItem = {
+    id: '',
+    v: 2,
+    createdAt: Date.UTC(2026, 10, 15, 2, 0),
+    by: 'connector',
+    ai: 'claude',
+    model: 'test-model',
+    runId: 'r202611151016-ab12',
+    editionId: '2026-11-15-12',
+    rank: 1,
+    kind: 'staple',
+    subject: 'term',
+    field: 'economy',
+    word: '〇〇税',
+    termId: termIdOf('〇〇税'),
+    reading: 'まるまるぜい',
+    aliases: [],
+    asOf: null,
+    oneLine: '△△市が泊まる人から集める作り物の税です。',
+    what: '〇〇税は、△△市に泊まる人が払う作り物の税です。',
+    why: '集めたお金は観光の案内に使われます。',
+    now: [{ t: 'point' }],
+    view: { stances: [], split: null, paths: null, note: '税の額は宿の代金の割合で決まる点に気をつけて読みます。' },
+    related: [{ termId: termIdOf('観光'), term: '観光', line: 'ほかの土地を訪ねて楽しむこと。', asOf: null, aliases: [] }],
+    trigger: { kind: 'staple', via: 'field', from: null },
+    articles: [],
+    searchQuery: '〇〇税',
+    sources: [],
+    basis: { what: { by: 'ai', refs: [] }, why: { by: 'ai', refs: [] } },
+    aiAsOf: '2026-05',
+    interest: [],
+    prevDate: null,
+    check: { claims: 3, fixed: 0, model: 'test-model' },
+  }
+  edit?.(w)
+  w.id = topicIdOf(w)
+  return w
+}
 
 const jst = (y: number, m: number, d: number, h = 0, min = 0) => Date.UTC(y, m - 1, d, h - 9, min)
 
@@ -73,51 +113,57 @@ describe('版の id（枠から）', () => {
   })
 })
 
-describe('話題の id（版の id ＋ 中身の指紋8字）', () => {
-  it("形は '{版の id}-[0-9a-z]{8}'", () => {
-    const t = makeSampleTopic()
-    expect(t.id).toMatch(/^2026-11-15-12-[0-9a-z]{8}$/)
-    expect(t.id).toBe(`${t.editionId}-${topicFingerprint(t)}`)
-    expect(isRecordIdFor('topics', t.id)).toBe(true)
+describe('言葉の id（版の id ＋ 中身の指紋8字。表 topics の1件）', () => {
+  it("形は '{版の id}-[0-9a-z]{8}'（段階2までの話題と同じ形）", () => {
+    const w = makeWord()
+    expect(w.id).toMatch(/^2026-11-15-12-[0-9a-z]{8}$/)
+    expect(w.id).toBe(`${w.editionId}-${topicFingerprint(w)}`)
+    expect(isRecordIdFor('topics', w.id)).toBe(true)
   })
 
-  it('id・threadId・createdAt・model・runId・by・ai・v では変わらない', () => {
-    const t = makeSampleTopic()
+  it('指紋に入れない欄は id・createdAt・model・runId・by・ai・v・prevDate（threadId は欄ごと無くなった）', () => {
+    expect([...TOPIC_ID_EXCLUDED_FIELDS].sort()).toEqual(['ai', 'by', 'createdAt', 'id', 'model', 'prevDate', 'runId', 'v'])
+    const w = makeWord()
     const noisy = {
-      ...t,
+      ...w,
       id: 'x',
-      threadId: '2026-11-14-20-aaaaaaaa',
-      createdAt: t.createdAt + 123_456,
+      createdAt: w.createdAt + 123_456,
       model: 'other-model',
       runId: 'r-other',
-      by: 'connector' as const,
-      ai: 'claude' as const,
-      v: 1 as const,
+      prevDate: '2026-10-01',
     }
-    expect(topicIdOf(noisy)).toBe(t.id)
-    expect(topicIdOf({ ...t, v: 2 as unknown as 1, ai: 'other' as unknown as 'claude' })).toBe(t.id)
+    expect(topicIdOf(noisy)).toBe(w.id)
+    expect(topicIdOf({ ...w, v: 3 as unknown as 2, ai: 'other' as unknown as 'claude' })).toBe(w.id)
+    // 前に届けた日は「届けた」の表の写しで決まる欄なので、写しが替わっても同じ中身は同じ id
+    expect(makeWord((x) => (x.prevDate = '2026-10-15')).id).toBe(w.id)
   })
 
-  it('中身（emphasis・要約・用語の写し・版）が変わると変わる', () => {
-    const t = makeSampleTopic()
-    expect(makeSampleTopic((x) => (x.emphasis = { ...x.emphasis, summary: ['15日に開通'] })).id).not.toBe(t.id)
-    expect(makeSampleTopic((x) => (x.emphasis = {})).id).not.toBe(t.id)
-    expect(makeSampleTopic((x) => (x.summary = `${x.summary}。`)).id).not.toBe(t.id)
-    expect(makeSampleTopic((x) => (x.terms[0].explanation = 'ちがう説明')).id).not.toBe(t.id)
-    const other = makeSampleTopic((x) => (x.editionId = '2026-11-15-20'))
+  it('中身（文・つながる言葉の写し・きっかけ・道しるべ・照合の数・版）が変わると変わる', () => {
+    const w = makeWord()
+    expect(makeWord((x) => (x.what = `${x.what}。`)).id).not.toBe(w.id)
+    expect(makeWord((x) => (x.related[0].asOf = '2026-11')).id).not.toBe(w.id)
+    expect(makeWord((x) => (x.trigger = { kind: 'staple', via: 'basic', from: null })).id).not.toBe(w.id)
+    expect(makeWord((x) => (x.articles = [{ title: '題', outletName: '△△通信', url: 'https://example.com/a/1' }])).id).not.toBe(
+      w.id,
+    )
+    expect(makeWord((x) => (x.check.claims = 4)).id).not.toBe(w.id)
+    expect(makeWord((x) => (x.aiAsOf = '2026-06')).id).not.toBe(w.id)
+    const other = makeWord((x) => (x.editionId = '2026-11-15-20'))
     expect(other.id.startsWith('2026-11-15-20-')).toBe(true)
+    // 段階2までの threadId は、言葉の記録に足せば中身として数える（外す欄ではない）
+    expect(topicIdOf({ ...w, threadId: w.id } as WordItem)).not.toBe(w.id)
     // 同じ中身なら何度作っても同じ（送り直しても1件）
-    expect(makeSampleTopic().id).toBe(t.id)
+    expect(makeWord().id).toBe(w.id)
     // キーの順は問わない
-    const reordered = Object.fromEntries(Object.entries(t).reverse()) as typeof t
-    expect(topicIdOf(reordered)).toBe(t.id)
+    const reordered = Object.fromEntries(Object.entries(w).reverse()) as typeof w
+    expect(topicIdOf(reordered)).toBe(w.id)
   })
 })
 
 describe('訂正・作れなかった印・辞書の束の id', () => {
   const topicId = '2026-11-15-12-k3f9a2bq'
 
-  it("訂正: '{話題の id}-{指紋8字}'（指紋は text。同じ text なら同じ）", () => {
+  it("訂正: '{言葉の id}-{指紋8字}'（指紋は text。同じ text なら同じ）", () => {
     const a = correctionIdOf({ topicId, text: '新しい橋の歩道の幅は 2メートルではなく 3メートルでした' })
     expect(a).toMatch(/^2026-11-15-12-k3f9a2bq-[0-9a-z]{8}$/)
     expect(a.startsWith(`${topicId}-`)).toBe(true)
@@ -175,11 +221,11 @@ describe('語の id（t ＋ 12字）', () => {
 
 describe('id の文字と長さ', () => {
   it('どの id も [0-9a-z-] だけで 40字以内', () => {
-    const t = makeSampleTopic()
+    const w = makeWord()
     const ids = [
       editionIdOf('2026-11-15', '12'),
-      t.id,
-      correctionIdOf({ topicId: t.id, text: '訂正の文' }),
+      w.id,
+      correctionIdOf({ topicId: w.id, text: '訂正の文' }),
       termPackIdOf('2026-11-15-12', []),
       editionFailIdOf({ editionId: '2026-11-15-12', runId: 'r', reasonKind: 'other', reason: 'x' }),
       termIdOf('〇〇市'),
@@ -206,7 +252,7 @@ describe('Claude に見せる短い id', () => {
   const a = '2026-11-15-12-k3f9a2bq'
   const b = '2026-11-16-20-m2n8c4d1'
 
-  it('話題は p:＋指紋8字（id の後ろの8字）、版は e:＋版の id', () => {
+  it('言葉は p:＋指紋8字（id の後ろの8字）、版は e:＋版の id', () => {
     expect(topicShortId(a)).toBe('p:k3f9a2bq')
     expect(editionShortId('2026-11-15-12')).toBe('e:2026-11-15-12')
     expect(parseShortId(' P:K3F9A2BQ ')).toEqual({ kind: 'topic', fingerprint: 'k3f9a2bq' })
@@ -216,7 +262,7 @@ describe('Claude に見せる短い id', () => {
     expect(parseShortId('t:k3f9a2bq')).toBeNull()
   })
 
-  it('候補の話題の中だけで解く（無い・2つ以上は断る）', () => {
+  it('候補の言葉の中だけで解く（無い・2つ以上は断る）', () => {
     expect(resolveTopicRef('p:k3f9a2bq', [a, b])).toEqual({ ok: true, id: a })
     expect(resolveTopicRef(a, [a, b])).toEqual({ ok: true, id: a })
     expect(resolveTopicRef('p:zzzzzzzz', [a, b])).toEqual({ ok: false, reason: 'not-found', matches: [] })
@@ -260,7 +306,7 @@ describe('30日で消せる文書の id（ルールの expirableRecord と同じ
       expect(isExpirableDocId(ng)).toBe(false)
   })
 
-  it('版の日付から30日を過ぎた物だけ（29日目は消せない・30日目は消せる。訂正は話題と同じ日）', () => {
+  it('版の日付から30日を過ぎた物だけ（29日目は消せない・30日目は消せる。訂正は言葉と同じ日）', () => {
     const now = jst(2026, 10, 31, 0, 0)
     expect(isExpiredDocId('editions:2026-10-01-12', now)).toBe(true)
     expect(isExpiredDocId('editions:2026-10-02-12', now)).toBe(false)
@@ -296,18 +342,5 @@ describe('回の id（段階3）', () => {
 
   it('乱数が [0-9a-z] の4字でなければ投げる（domain は乱数を持たない）', () => {
     for (const bad of ['', 'abc', 'abcde', 'AB12', 'ab-1']) expect(() => runIdAt(0, bad)).toThrow(RangeError)
-  })
-
-  it('作り物の版の runId も同じ形', () => {
-    const ed = makeFakeEdition({ date: '2026-11-15', slot: '12', seed: 'test' })
-    const month = makeFakeMonth({ until: '2026-11-15', days: 3 })
-    const runIds = [
-      ed.edition,
-      ...ed.topics,
-      ...month.editions.map((e) => e.edition),
-      ...month.editionFails,
-      ...month.corrections,
-    ].map((r) => r.runId)
-    for (const r of runIds) expect([r, RUN_ID_RE.test(r)]).toEqual([r, true])
   })
 })

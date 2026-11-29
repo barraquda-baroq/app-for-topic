@@ -1,17 +1,18 @@
 // 名札（id）の作り方と形の確かめ（docs/SPEC.md の 7.7 の「名札（id）の作り方」）。アプリと段階3のコネクタで同じ物を使う。
 // - 版: 枠から（'{YYYY-MM-DD}-{12|20}'。日本時間）。中身から作ると、やり直しで同じ枠の版が2つできるため
-// - 話題・辞書の束・作れなかった印: '{版の id}-{指紋8字}'。訂正: '{話題の id}-{指紋8字}'（指紋は text）
+// - 言葉（表 topics の1件。段階2までの話題と同じ形）・辞書の束・作れなかった印: '{版の id}-{指紋8字}'。訂正: '{言葉の id}-{指紋8字}'（指紋は text）
 // - 語: 't' ＋ 12字（key を NFKC・空白を詰める・小文字にした形の指紋。DS の normalizeIdText）。既読: 版の id
 // - どの id も [0-9a-z-] だけで 40字以内（'/'・'#'・'?'・'.' を使わない。前の版の行き先 '#/e/{版の id}' に入れられる。詳細は行き先にしない。
 //   docs/SPEC.md の 7.7・17.6 の 14）
 // 指紋は、材料を stableStringify した文字列の短い指紋（src/domain/hash.ts の fingerprint）。
-// Claude に見せる短い id（話題 'p:'＋指紋8字・版 'e:'＋版の id）とその解き方も置く（docs/SPEC.md の 7.7・7.8 の「続報のつなぎ」）。
+// Claude に見せる短い id（言葉 'p:'＋指紋8字・版 'e:'＋版の id）とその解き方も置く（docs/SPEC.md の 7.7・7.8）。
+// 関数の名前（topicIdOf など）は表の名前 topics に合わせて段階2までのまま（作り直しの設計の 1.5 の 1）。
 import { stableStringify } from './equal'
 import { fingerprint } from './hash'
 import { isExpiredDate, isYmd, jstDateOf, jstParts } from './jst'
-import type { CorrectionRecord, EditionFail, Slot, TermEntry, Topic } from './types'
+import type { CorrectionRecord, EditionFail, Slot, TermEntry, WordItem } from './types'
 
-/** 話題・辞書の束・作れなかった印・訂正の指紋の字数 */
+/** 言葉・辞書の束・作れなかった印・訂正の指紋の字数 */
 export const FINGERPRINT_CHARS = 8
 /** 語の指紋の字数 */
 export const TERM_FINGERPRINT_CHARS = 12
@@ -50,8 +51,8 @@ export function isRecordIdFor(table: keyof typeof ID_PATTERNS, id: unknown): id 
 
 /**
  * 30日で消せる文書の id か（表ごとの id の形だけ。ルールの expirableRecord と private の reads と同じ形。docs/SPEC.md の 7.7）。
- * 版 = 枠だけ、話題・作れなかった印 = 枠＋8字、訂正 = 枠＋8字＋8字、既読 = 枠だけ。表を取り違えた形
- * （版に8字が付く・話題に指紋が無い など）は消せない。辞書の束・知ってるは消さない
+ * 版 = 枠だけ、言葉・作れなかった印 = 枠＋8字、訂正 = 枠＋8字＋8字、既読 = 枠だけ。表を取り違えた形
+ * （版に8字が付く・言葉に指紋が無い など）は消せない。辞書の束・知ってるは消さない
  */
 export function isExpirableDocId(docId: string): boolean {
   return EXPIRABLE_DOC_ID_RES.some((re) => re.test(docId))
@@ -93,7 +94,7 @@ export function parseEditionId(id: unknown): { date: string; slot: Slot } | null
 }
 
 /**
- * 版の id で始まる記録の id（話題・辞書の束・作れなかった印・訂正・既読）の、頭の版の id（形が違えば null）。
+ * 版の id で始まる記録の id（言葉・辞書の束・作れなかった印・訂正・既読）の、頭の版の id（形が違えば null）。
  * 30日の境を id の範囲で引けるのは、どれも版の id で始まるため（docs/SPEC.md の 7.7 の「名札」）
  */
 export function editionIdOfRecordId(id: unknown): string | null {
@@ -127,21 +128,32 @@ export function runIdAt(ms: number, rand: string): string {
 const fp = (material: unknown, length = FINGERPRINT_CHARS): string => fingerprint(stableStringify(material), length)
 
 /**
- * 話題の指紋に入れない欄（docs/SPEC.md の 7.7 の「名札」）。id・続報をつなぐ番号・作った時刻・作ったモデル・回・by・ai・形の版は
- * 中身ではないので、同じ中身を送り直しても1件になるように外す。強調（emphasis）は中身なので入る
+ * 言葉の指紋に入れない欄（docs/SPEC.md の 7.7 の「名札」・作り直しの設計の 2.2）。id・作った時刻・作ったモデル・回・by・ai・形の版は
+ * 中身ではないので、同じ中身を送り直しても1件になるように外す。前に届けた日（prevDate）は「届けた」の表の写しで決まる欄で、言葉の中身では
+ * ないので外す（同じ回の中で写しが替わっても、同じ中身は同じ id）。段階2までの続報をつなぐ番号（threadId）は、欄ごと無くなった。
+ * 欄の名前は WordItem の欄の名前で確かめる（欄の名前を替えた時に、黙って指紋に入り始めないように）
  */
-export const TOPIC_ID_EXCLUDED_FIELDS = ['id', 'threadId', 'createdAt', 'model', 'runId', 'by', 'ai', 'v'] as const
+export const TOPIC_ID_EXCLUDED_FIELDS = [
+  'id',
+  'createdAt',
+  'model',
+  'runId',
+  'by',
+  'ai',
+  'v',
+  'prevDate',
+] as const satisfies readonly (keyof WordItem)[]
 
-/** 話題の中身の指紋（8字） */
-export function topicFingerprint(topic: Omit<Topic, 'id'> | Topic): string {
-  const material: Record<string, unknown> = { ...topic }
+/** 言葉の中身の指紋（8字） */
+export function topicFingerprint(word: Omit<WordItem, 'id'> | WordItem): string {
+  const material: Record<string, unknown> = { ...word }
   for (const k of TOPIC_ID_EXCLUDED_FIELDS) delete material[k]
   return fp(material)
 }
 
-/** 話題の id（'{版の id}-{指紋8字}'。同じ中身なら同じ id、書き直した物は別の id） */
-export function topicIdOf(topic: Omit<Topic, 'id'> | Topic): string {
-  return `${topic.editionId}-${topicFingerprint(topic)}`
+/** 言葉の id（'{版の id}-{指紋8字}'。同じ中身なら同じ id、書き直した物は別の id。別の日に送り直した物は版の id が違うので別の id） */
+export function topicIdOf(word: Omit<WordItem, 'id'> | WordItem): string {
+  return `${word.editionId}-${topicFingerprint(word)}`
 }
 
 /** 辞書の束の id（'{版の id}-{指紋8字}'。指紋は entries の中身。200語を超える時は束を分ける＝別の指紋） */
@@ -154,7 +166,7 @@ export function editionFailIdOf(fail: Pick<EditionFail, 'editionId' | 'runId' | 
   return `${fail.editionId}-${fp({ runId: fail.runId, reasonKind: fail.reasonKind, reason: fail.reason })}`
 }
 
-/** 訂正の id（'{話題の id}-{指紋8字}'。指紋は text。同じ訂正を送り直しても1件。話題の id で始まるので、話題と同じ範囲で消える） */
+/** 訂正の id（'{言葉の id}-{指紋8字}'。指紋は text。同じ訂正を送り直しても1件。言葉の id で始まるので、言葉と同じ範囲で消える） */
 export function correctionIdOf(correction: Pick<CorrectionRecord, 'topicId' | 'text'>): string {
   return `${correction.topicId}-${fp({ text: correction.text })}`
 }
@@ -176,7 +188,7 @@ export function readIdOf(editionId: string): string {
 
 // ---------- Claude に見せる短い id（docs/SPEC.md の 7.7 の「名札」） ----------
 
-/** 話題の短い id（'p:'＋指紋8字 = id の後ろの8字）。NS の「頭8字」だと、日付で始まるので月ごとに全部同じになる */
+/** 言葉の短い id（'p:'＋指紋8字 = id の後ろの8字）。NS の「頭8字」だと、日付で始まるので月ごとに全部同じになる */
 export function topicShortId(topicId: string): string {
   return `p:${topicId.slice(-FINGERPRINT_CHARS)}`
 }
@@ -200,13 +212,12 @@ export function parseShortId(
   return null
 }
 
-/** 話題の指し方を解いた結果 */
+/** 言葉の指し方を解いた結果 */
 export type TopicRefResult = { ok: true; id: string } | { ok: false; reason: 'not-found' | 'ambiguous'; matches: string[] }
 
 /**
- * 話題の指し方（短い id 'p:'＋8字か、話題の id そのもの）を、候補の話題の id の中だけで解く（docs/SPEC.md の 7.8 の「続報のつなぎ」・
- * 「訂正を足す・出す」）。候補は、続報なら直近の版の order にある話題、訂正なら30日の内の版の order にある話題（呼ぶ側が渡す）。
- * 2つ以上に当たれば ambiguous で断る
+ * 言葉の指し方（短い id 'p:'＋8字か、言葉の id そのもの）を、候補の言葉の id の中だけで解く（docs/SPEC.md の 7.8 の「訂正を足す・出す」）。
+ * 候補は、訂正なら30日の内の版の order にある言葉（呼ぶ側が渡す）。2つ以上に当たれば ambiguous で断る
  */
 export function resolveTopicRef(ref: string, candidates: readonly string[]): TopicRefResult {
   const r = ref.trim()

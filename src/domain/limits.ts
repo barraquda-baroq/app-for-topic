@@ -1,11 +1,12 @@
-// 上限（RECORD_LIMITS）と決まりの範囲（RECORD_NORMS）（docs/SPEC.md の 7.1 の「上限の一覧と決まりの範囲」・7.2〜7.4）。
-// アプリ・段階3のコネクタ・ルールで同じ値を使う（NS の RECORD_LIMITS と同じ考え）。上限を超えた物はコネクタが断り、決まりの範囲の外は
-// 断らずに知らせる（定期実行の報告に書く。docs/SPEC.md の 16.6 の 13）。確かめる関数は src/domain/validate.ts（コネクタが送る直前）と
-// src/domain/emphasis.ts（強調）。
+// 上限（RECORD_LIMITS）と決まりの範囲（WORD_NORMS）（docs/SPEC.md の 7.1 の「上限の一覧と決まりの範囲」・7.2〜7.4。言葉の版は作り直しの設計の
+// 2.3）。アプリ・段階3のコネクタ・ルールで同じ値を使う（NS の RECORD_LIMITS と同じ考え）。上限を超えた物はコネクタが断り、決まりの範囲の外は
+// 断らずに知らせる（定期実行の報告に書く。docs/SPEC.md の 16.6 の 13）。確かめる関数は src/domain/validate.ts（コネクタが送る直前）。
+// 上限は「決まりの範囲の約2倍」（SPEC 7.1 の考え）。決まりの範囲は、作者が見本で「良い」とした1語の形のとおり（2026-11-28）。
 // 字数は Unicode の文字（コードポイント）で前後の空白を除いて数える（DS・NS と同じ。countChars）。json の長さは JS の文字列の長さ。
-import type { TableName } from './types'
+// 段階2までの話題の上限（topic）・強調の上限と、ジャンル・重大印・見出し・要約・用語の数の決まり（RECORD_NORMS）は、言葉の版で消した。
+import type { PersonStage, TableName } from './types'
 
-/** 上限（境目の字数で通り、1字多いと断る。下の段は 7.1〜7.4 の型の注釈と同じ値） */
+/** 上限（境目の字数で通り、1字多いと断る。下の段は src/domain/types.ts の型の注釈と同じ値） */
 export const RECORD_LIMITS = {
   /** 1件の記録の json（stableStringify）の長さ（UTF-16。ルールの appDoc・connectorCreate と同じ値。docs/SPEC.md の 7.7） */
   json: {
@@ -19,35 +20,42 @@ export const RECORD_LIMITS = {
   } satisfies Record<TableName, number>,
   /** 記録に共通の欄（docs/SPEC.md の 7.7 の「記録に共通の欄」） */
   base: { model: 60, runId: 60 },
-  /** 話題（docs/SPEC.md の 7.1） */
-  topic: {
+  /** 言葉（表 topics の1件。作り直しの設計の 2.2・2.3） */
+  word: {
     rankMin: 1,
     rankMax: 30,
-    rankReason: 200,
-    headline: 60,
-    summary: 300,
-    conclusionNote: 200,
-    soWhat: 800,
-    stakeholders: 15,
-    stakeholderName: 60,
-    stanceNote: 60,
-    claim: 400,
-    claimReason: 300,
-    axis: 80,
-    issue: 150,
-    aiView: 800,
-    counterView: 800,
-    noneReason: 200,
-    timeline: 12,
-    timelineText: 160,
-    whatsNew: 200,
-    terms: 20,
-    term: 40,
-    termAliases: 10,
-    termAlias: 40,
-    termExplanation: 200,
-    sourcesMin: 1,
-    sources: 8,
+    word: 40,
+    reading: 60,
+    aliases: 5,
+    alias: 40,
+    oneLine: 60,
+    what: 500,
+    why: 700,
+    /** いま世界では: 1〜8個・1つの文 300字・合計 600字（point の決まった文を含めて数える） */
+    nowMin: 1,
+    now: 8,
+    nowText: 300,
+    nowTotal: 600,
+    /** AI の見方: 立場は 0 か 2〜4（1つは断る）・名前 30字・言い分 300字・split 300字・得る物と失う物 各 150字・note 400字・合計 800字 */
+    stances: 4,
+    stanceName: 30,
+    stanceText: 300,
+    split: 300,
+    pathText: 150,
+    note: 400,
+    viewTotal: 800,
+    /** つながる言葉: 1〜8語・語 40字・一行 60字 */
+    relatedMin: 1,
+    related: 8,
+    relatedTerm: 40,
+    relatedLine: 60,
+    /** 記事への道しるべ（コネクタが表に入れる時に切る・落とす） */
+    articles: 3,
+    articleTitle: 200,
+    articleOutlet: 60,
+    articleUrl: 500,
+    /** 説明の裏付け（書く係の3本＋照合の係が読んだ1本） */
+    sources: 4,
     outlet: 40,
     sourceTitle: 200,
     url: 2_000,
@@ -55,23 +63,33 @@ export const RECORD_LIMITS = {
     via: 40,
     /** 出典の著者（著者を書く決まりのある出どころだけ。段階3で足した） */
     author: 80,
-    outletNamesMin: 1,
-    outletNames: 30,
-    outletName: 40,
-    unverified: 15,
-    unverifiedText: 300,
+    searchQuery: 40,
+    /** 利害の断りの印（maker・ai） */
+    interest: 2,
     checkClaims: 500,
     checkModel: 60,
   },
-  /** 強調（docs/SPEC.md の 7.1 の「強調」）。各 2〜40字・1つの欄に3つまで・全体で60まで */
-  emphasis: { phraseMin: 2, phraseMax: 40, perField: 3, total: 60 },
-  /** 版（docs/SPEC.md の 7.2） */
-  edition: { orderMin: 1, order: 30, candidateCount: 10_000, notChosen: 20, notChosenHeadline: 120, whyNot: 150 },
+  /** 版（docs/SPEC.md の 7.2）。again は「また話題に」の行（各欄の上限は言葉と同じ。作り直しの設計の 2.6） */
+  edition: { orderMin: 1, order: 30, candidateCount: 10_000, notChosen: 20, notChosenHeadline: 120, whyNot: 150, again: 2 },
   /** 作れなかった印（docs/SPEC.md の 7.2） */
   editionFail: { reason: 200 },
-  /** 辞書の束（docs/SPEC.md の 7.3） */
-  termPack: { entriesMin: 1, entries: 200, key: 60, term: 40, aliases: 10, alias: 40, explanation: 200 },
-  /** 訂正（docs/SPEC.md の 7.1 の「訂正」。1つの話題に10件までは案。コネクタが断る） */
+  /**
+   * 辞書の束（docs/SPEC.md の 7.3）。entries と words を合わせて1つ以上（言葉の版で、その版の語がみな前の束にある時は entries が 0 になりうる）。
+   * words は版の order の数まで、words の related はつながる言葉の数まで
+   */
+  termPack: {
+    entriesMin: 0,
+    entries: 200,
+    words: 30,
+    wordRelated: 8,
+    key: 60,
+    term: 40,
+    aliases: 10,
+    alias: 40,
+    explanation: 200,
+    reading: 60,
+  },
+  /** 訂正（docs/SPEC.md の 7.1 の「訂正」。1つの言葉に10件までは案。コネクタが断る） */
   correction: { text: 300, perTopic: 10 },
   /** 知ってる（docs/SPEC.md の 7.4） */
   knownTerm: { term: 40 },
@@ -80,38 +98,58 @@ export const RECORD_LIMITS = {
 } as const
 
 /**
- * 決まりの範囲（外れたらコネクタが知らせる。断らない。docs/SPEC.md の 7.1 の「上限の一覧と決まりの範囲」）。
- * 強調の「1つの欄に1〜2か所」は書き方の目安で、3か所でも知らせない。
- * 版の本数・門・予備は、段階3で出どころを府省・庁の発表と Global Voices に替えて、目安10本にした（作者に伺っている Q17 の今の決め方 A。
- * 段階3の設計の 4.13）。コネクタの数の門・決まりの文・依頼文のテストが同じ値を読む
+ * 言葉の決まりの範囲（外れたらコネクタが知らせる。断らない。作り直しの設計の 2.3）と、書く係の決まりの文に書く狙いの字数（target）。
+ * 狙いは範囲の真ん中ではなく、合計が本文の範囲に入るように決めた（35＋220＋320＋250＋370＋結び 34＋つながる言葉 4語×約30 ＝ 約1,350字）。
+ * 版の語の数・門・予備・混ぜ方・分野・人の数も置く（コネクタの数の門・決まりの文・依頼文のテストが同じ値を読む）。
+ * 割合は百分率の整数で比べる（小数の誤差を入れない）
  */
-export const RECORD_NORMS = {
-  /** 版の話題の数（order。目安。外れたら知らせるだけ。段階2までは 20） */
-  editionTopics: 10,
+export const WORD_NORMS = {
+  /** 一言で（30字台） */
+  oneLine: { min: 30, max: 39, target: 35 },
+  /** どういうもの？ */
+  what: { min: 150, max: 250, target: 220 },
+  /** なぜ大事？ */
+  why: { min: 200, max: 350, target: 320 },
+  /** いま世界では（point の決まった文を含めて数える） */
+  now: { min: 150, max: 300, target: 250 },
+  /** AI の見方（結びの文を除く。立場の名前・言い分・split・得る物と失う物・note の合計） */
+  view: { min: 250, max: 400, target: 370 },
+  /** 立場の数（0 の言葉は note だけで、知らせない） */
+  stances: { min: 2, max: 3, target: 2 },
+  /** つながる言葉の数 */
+  related: { min: 3, max: 5, target: 4 },
+  /** つながる言葉の一行 */
+  relatedLine: { min: 15, max: 40, target: 25 },
+  /** 本文（一言で＋どういうもの？＋なぜ大事？＋いま世界では＋AI の見方＋結び＋つながる言葉の語と一行）の合計 */
+  body: { min: 1_300, max: 1_500, target: 1_350 },
+  /** 説明の裏付けの本数（上限は RECORD_LIMITS.word.sources の 4） */
+  sources: { min: 0, max: 3 },
+  /** 立場どうしの言い分の分量の差（(最大 − 最小) ÷ 最大）。warnPercent を超えたら知らせ、rejectPercent を超えたら断る */
+  stanceDiff: { warnPercent: 10, rejectPercent: 30 },
+  /** 版の語の数（order。目安。外れたら知らせるだけ） */
+  editionWords: 5,
   /**
-   * 数の門: 照合済みの下書きがこの数に届くまで、版の回は話題を足さない（辞書の束も書かない）。order がこの数より少ない版は断る。
-   * 届かなければ作れなかった印（段階3の設計の 1.3・4.10）
+   * 数の門〔問G〕: 照合済みの下書きがこの数に届くまで、版の回は言葉を足さない（辞書の束も書かない）。order がこの数より少ない版は断る。
+   * 届かなければ作れなかった印（5語のうち2語まで照合で外れても出すため）
    */
-  editionGate: 5,
-  /** 選ぶ係が選ぶ予備の本数（読める候補が 門＋予備 に届かなければ選ぶ前に作れなかった印。段階3の設計の 4.13） */
-  editionSpares: 3,
+  editionGate: 3,
+  /** 選ぶ係が選ぶ予備の語の数（書けなかった語のためだけ。照合で外れた語は予備で書き直さない） */
+  editionSpares: 2,
+  /** 混ぜ方: いま話題 0〜3（目安 2）。足りない分は定番で埋める。いま話題・定番がそれぞれ1語以上でない時は知らせる */
+  kindMix: { trendMin: 0, trendMax: 3, trendTarget: 2 },
+  /** 同じ分野は1つの版に2語まで */
+  fieldPerEdition: 2,
+  /** 人の言葉は1つの版に1人まで（〔問F〕。コネクタが下書きを置く時に断る） */
+  personPerEdition: 1,
+  /** 芸能・スポーツの人（field が culture の人）は週に2人まで（〔問F〕。コネクタが「届けた」の表で数えて断る） */
+  personPerWeek: 2,
+  /** 今の人の段（〔問F〕の A。辞典が開くまでは 1段目） */
+  personStage: 'notice' as PersonStage,
   /**
-   * 1つの版の中の、ジャンルごとの本数（7つのジャンルそれぞれ）。最低は 0（候補にあるジャンルに1本以上は選ぶ係の決まりで、候補に無い
-   * ジャンルを知らせ続けないため。段階2までは 1）。最大5本（版の半分まで）
+   * 数える時に足す決まった文の字数（文は src/domain/fixedTexts.ts。記録に持たない）: point「いまの動きは下の記事で確かめてください。」・
+   * 結び「AI の見方です。偏りがありうるので、ほかの見方も確かめてください。」
    */
-  genrePerEdition: { min: 0, max: 5 },
-  /** 重大印（1日あたり） */
-  majorPerDay: { min: 0, max: 3 },
-  /** 見出し（30字台） */
-  headline: { min: 30, max: 39 },
-  /** 要約（空白を除いて数える） */
-  summaryNonSpace: { min: 120, max: 200 },
-  /** 用語の数 */
-  terms: { min: 11, max: 13 },
-  /** AI の見解と対立見解の分量の差（長い方の1割まで） */
-  viewDiffRatio: 0.1,
-  /** 強調: 1つの欄の語句の字数の合計が、欄の字数の2割と12字の大きい方まで */
-  emphasis: { ratio: 0.2, minChars: 12 },
+  fixedChars: { point: 20, closing: 34 },
 } as const
 
 /**
@@ -123,13 +161,6 @@ export const SOURCE_BODY_MIN_CHARS = 200
 /** 字数（Unicode の文字＝コードポイントで、前後の空白を除いて数える。DS・NS と同じ） */
 export function countChars(s: string): number {
   return Array.from(s.trim()).length
-}
-
-/** 空白を除いた字数（要約の決まりの範囲「120〜200字（空白を除く）」） */
-export function countNonSpace(s: string): number {
-  let n = 0
-  for (const c of s) if (!/\s/.test(c)) n += 1
-  return n
 }
 
 /** 文字の並びで、字数が min〜max に入るか */
