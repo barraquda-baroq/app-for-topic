@@ -20,7 +20,7 @@ const chromium = process.env.PW_CHROMIUM_PATH ? { launchOptions: { executablePat
 /** 端末の印でテストを絞る（E2E_LIST_ALL=1 の時は絞らない） */
 const tagged = (tag: '@pc' | '@s' | '@m' | '@ios') => (process.env.E2E_LIST_ALL ? {} : { grep: new RegExp(`${tag}\\b`) })
 /**
- * 持ち主の関所と同期のテスト（*.sync.spec.ts。エミュレーターが要る）と、段階2の見本の画面（e2e/samples/。作者に見せる絵を撮るだけ）は、
+ * 持ち主の関所と同期のテスト（*.sync.spec.ts。エミュレーターが要る）と、見本の画面（e2e/samples/。作者に見せる絵を撮るだけ）は、
  * ふつうの E2E では流さない
  */
 const IGNORE = ['**/*.sync.spec.ts', '**/samples/**']
@@ -95,9 +95,10 @@ export default defineConfig({
           },
         ]
       : []),
-    // 段階2の見本の画面（作者が見た目を決めるための絵。e2e/samples/。docs/STAGE2-LOOKS.md・設計: 段階2の 5.）。E2E_SAMPLES=1 の時だけ
-    // （npm run samples）。CI では流さない。L は 1400×900、S は各テストで 390×844 にする（どちらも倍率 2）。絵の置き場は SAMPLES_OUT
-    // （無ければ e2e/artifacts/samples。scripts/lib/samplesOut.mjs）
+    // 見本の画面（作者が見た目を決めるための絵。e2e/samples/。段階2で作り、言葉の版で docs/WORDS-LOOKS.md の見本に作り直した。
+    // 作り直しの設計の 3.8）。E2E_SAMPLES=1 の時だけ（npm run samples）。CI では流さない。既定は 1400×900 で、大きさ（XS 360×780・
+    // S 390×844・M 768×1024・L 1400×900）は各テストで決める（どれも倍率 2）。絵の置き場は SAMPLES_OUT（無ければ e2e/artifacts/samples。
+    // scripts/lib/samplesOut.mjs）
     ...(process.env.E2E_SAMPLES
       ? [
           {

@@ -4,7 +4,8 @@
 // - 版の一覧: 枠を新しい順に1行ずつ（作れなかった枠と理由の文・届いていない枠・受け取り中・新しい形の記録）。版の記録がある行は
 //   「11/14（土）20:00版　〇〇税・△△条約・□□ ほか2語」（見出しの語を順位の順に3つまで。受け取り中は届いた分だけ）。押せる行を押すと
 //   #/e/{版の id} へ移る（前の版の中身はトップの塊、ヘッダーの表示は e2e/flows.spec.ts で確かめる）。記録が1つも無ければ「まだ版はありません」。
-//   360px では語の並びと「受け取り中」が名前の次の行へ送られ、山形の左に収まる
+//   360px では語の並びと「受け取り中」が名前の次の行へ送られ、山形の左に収まる（上限いっぱいの 40字の見出しの語が語の並びの頭に出る
+//   行でも。作り物の版の extras の longWordTop。W3d で足した）
 // - 追いつき: 行き先を直に開いた並び（catch-up-row の data-word-id の順を、テストの側で catchUpTargetIds・catchUpItems を同じ作り物で
 //   計算して比べる）・「ことば — 一言で」の行だけ（「訂正あり」の前後は読み上げだけの括弧）・版ごとの小見出し・開いた後にその版の seen が
 //   付く・0語の時の文・列が無いので L でも詳細は真ん中の小さな画面（履歴の state の side は null）・閉じると行の語のボタンへ戻る（クリップの
@@ -12,6 +13,7 @@
 // 言葉の版（W3c）で、話題のカード（top-card・続報の鎖）を言葉の行に作り替え、版の一覧の行に語の並びを足した
 import { expect, test, type Page } from '@playwright/test'
 import { catchUpItems, catchUpTargetIds } from '../src/domain/catchUp'
+import { RECORD_LIMITS } from '../src/domain/limits'
 import { repairWord } from '../src/domain/repair'
 import { CATCH_UP_TEXTS, editionNameOfId, editionRowFailedText, editionWordsText } from '../src/features/top/texts'
 import { makeFakeMonth, type FakeEdition } from '../src/test/fixtures/fakeEditions'
@@ -148,6 +150,42 @@ test.describe('版の一覧', { tag: ['@pc', '@s'] }, () => {
     await openTop(page, '/editions', { editions: { withholdNewest: 2 }, expect: { testId: 'editions-page' } })
     await expect(page.locator('[data-testid="editions-row"][data-kind="receiving"]')).toHaveCount(1)
     await expect(page.locator('[data-testid="editions-row"][data-kind="edition"]').first()).toBeVisible()
+    await narrowRowsFit(page)
+  })
+
+  test('360px でも、上限いっぱい（40字）の見出しの語が語の並びの頭に出る行（受け取り中も）は、折り返して山形の左に収まり、横にはみ出さない', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 760 })
+    const { editions, newestEditionId } = await openTop(page, '/editions', {
+      editions: { extras: ['longWordTop'], withholdNewest: 2 },
+      expect: { testId: 'editions-page' },
+    })
+    const month = monthOf(editions)
+    const newest = month.editions[month.editions.length - 1]
+    const long = newest.topics.find((t) => t.id === month.scenes.extras!.longWordTop)!
+    expect([...long.word]).toHaveLength(RECORD_LIMITS.word.word)
+    // いちばん新しい版の行は受け取り中で、届いた4語（長い語が頭）のうち3語と「ほか1語」
+    const row = page.locator(`[data-testid="editions-row"][data-edition-id="${newestEditionId}"]`)
+    await expect(row).toHaveAttribute('data-kind', 'receiving')
+    const present = newest.edition.order.slice(0, 4).map((id) => newest.topics.find((t) => t.id === id)!.word)
+    expect(present[0]).toBe(long.word)
+    await expect(row).toHaveText(rowText(newestEditionId!, present, '受け取り中'))
+    await expect(row.locator('.editions-row-words')).toHaveText(`${present.slice(0, 3).join('・')} ほか1語`)
+    // 長い語の行は、語の並びが2行より多く折り返す（1行に収まる短い語の行と同じ確かめを通る）
+    const lines = await row.locator('.editions-row-words').evaluate((e) => {
+      const lh = parseFloat(getComputedStyle(e).lineHeight)
+      return e.getBoundingClientRect().height / lh
+    })
+    expect(lines, '長い語の並びは折り返す').toBeGreaterThan(1.5)
+    await narrowRowsFit(page)
+  })
+
+  /**
+   * 360px の版の一覧の行: 横にはみ出さず、名前・語の並び・受け取り中が山形の左に収まり、語の並びは名前の次の行へ送られる。箱
+   * （getBoundingClientRect）だけでなく字そのもの（Range の右の端）も測り、字が箱からはみ出していない（scrollWidth）事も見る
+   */
+  async function narrowRowsFit(page: Page) {
     await noHorizontalScroll(page)
     const links = await page.locator('.editions-row-link').all()
     expect(links.length).toBeGreaterThan(1)
@@ -155,23 +193,33 @@ test.describe('版の一覧', { tag: ['@pc', '@s'] }, () => {
       const m = await link.evaluate((e) => {
         const box = (s: string) => e.querySelector(s)?.getBoundingClientRect() ?? null
         const go = box('.editions-row-go')!
-        // 見える字（名前・語の並び・受け取り中。読み上げだけの「、」は除く）
-        const parts = [...e.querySelectorAll('.editions-row-text > :not(.visually-hidden)')].map((c) => c.getBoundingClientRect())
+        // 見える字（名前・語の並び・受け取り中。読み上げだけの「、」は除く）の、箱と字の右の端
+        const parts = [...e.querySelectorAll<HTMLElement>('.editions-row-text > :not(.visually-hidden)')]
+        const textRight = (c: HTMLElement) => {
+          const range = document.createRange()
+          range.selectNodeContents(c)
+          return range.getBoundingClientRect().right
+        }
+        const words = e.querySelector<HTMLElement>('.editions-row-words')
         return {
-          right: Math.max(...parts.map((r) => r.right)),
+          right: Math.max(...parts.map((c) => c.getBoundingClientRect().right)),
+          text: Math.max(...parts.map(textRight)),
+          overflow: parts.filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.className),
           goLeft: go.left,
           linkRight: e.getBoundingClientRect().right,
           width: document.documentElement.clientWidth,
           name: box('.editions-row-name')!.top,
-          words: box('.editions-row-words')?.top ?? null,
+          words: words?.getBoundingClientRect().top ?? null,
         }
       })
       expect(m.right, '語の並びは山形の左').toBeLessThanOrEqual(m.goLeft + 0.5)
+      expect(m.text, '語の並びの字は山形の左').toBeLessThanOrEqual(m.goLeft + 0.5)
+      expect(m.overflow, '字が箱からはみ出す所').toEqual([])
       expect(m.linkRight, '行は画面の中').toBeLessThanOrEqual(m.width + 0.5)
       // 狭い幅では、語の並びは名前の次の行へ送られる
       if (m.words !== null) expect(m.words, '語の並びは名前の下の行').toBeGreaterThan(m.name)
     }
-  })
+  }
 
   test('版の記録が新しい形の枠は「新しい形の記録（アプリを更新してください）」で、押せない', async ({ page }) => {
     const { newestEditionId } = await openTop(page, '/editions', {

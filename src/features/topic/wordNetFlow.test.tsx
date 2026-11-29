@@ -2,7 +2,8 @@
 // （Dexie。fake-indexeddb）で通して確かめる: つながる言葉・本文の中の言葉・前の言葉からで同じシート・パネルの中身を替える（シート・パネルは
 // 同じ物のまま・履歴を増やさない・来た道と「← 〇〇へ戻る」・見出しへフォーカス）、まだ取り上げていない語の言葉の箱（Esc はシート・パネルの
 // onEscape で箱だけを閉じる）、閉じると来た道ごと消える、読み込み直した後も来た道で戻れる。閉じた時のフォーカス（L のパネルを出したまま
-// 別のカードで開き直すと、そのカードへ戻す・開いた所も今の言葉のカードも無い時は来た道の最初の言葉のカードへ）。押した事・進んだ事・開いた
+// 別のカードで開き直すと、そのカードへ戻す・進んだ先を読む間に一覧のカードへ移ったフォーカスを見出しへ引き戻さない（W3d）・開いた所も
+// 今の言葉のカードも無い時は来た道の最初の言葉のカードへ）。押した事・進んだ事・開いた
 // 箱は何も記録しない（D21: ストアの書く関数（markRead・markSeen・know・unknow）を見張り、既読は詳細を開いた言葉だけ・版を見たにするのは
 // 外から開いた言葉の版だけ・知ってるは押した物だけ・localStorage にも書かない）。作り物の版だけを使う（中身はすべて作り物）
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -347,9 +348,38 @@ describe('閉じた時のフォーカス（外から開き直した時・来た�
     await waitWord(NET.toWord.wordId)
     // 進む間は同じパネル
     expect(detail().closest('.topic-panel')).toBe(panel)
+    // 進んだ先の見出しへフォーカスが移るのを待ってから、別のカードを押す（移るのは描いた後の effect。読み手がその間に一覧へ移った時は、
+    // 下のテストで見る）
+    await waitFor(() => expect(document.activeElement).toBe(within(detail()).getByRole('heading', { level: 3 })))
     await pressCard(other)
     expect(sheetOf(router.state.location.state)).toEqual({ kind: 'topic', id: other, side: 'right' })
     expect(screen.queryByTestId('word-back')).toBeNull()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('word-detail')).toBeNull())
+    expect(document.activeElement).toBe(cardButton(other))
+  })
+
+  it('L: 言葉から進んだ先を読む間に一覧のカードへフォーカスを移すと、読み終えても見出しへ引き戻さない。そのカードで開き直すと、閉じた時はそのカードへ戻す', async () => {
+    setTestWidth(TEST_WIDTHS.L)
+    await startStore()
+    const router = renderCards(NEWEST_IDS)
+    const start = NET.toWord.fromWordId
+    const other = NEWEST_IDS.find((id) => id !== start)!
+    await pressCard(start)
+    await netReady()
+    fireEvent.click(within(rowOf(NET.toWord.termId)).getByRole('button', { name: termOf(start, NET.toWord.termId) }))
+    // 進んだ先は1つ前の版の言葉なので、端末から読む間は中身が無い（「読み込み中…」）。その間に読み手が一覧のカードへ移る
+    expect(screen.queryByTestId('word-detail')).toBeNull()
+    cardButton(other).focus()
+    await waitWord(NET.toWord.wordId)
+    // 描いた後の effect が動き終えた後も、フォーカスは読み手が移したカードのまま（パネルの見出しへ引き戻さない）
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    expect(document.activeElement).toBe(cardButton(other))
+    // そのカードで開き直す（パネルを作り直す）と、閉じた時はそのカードへ戻す（最初に開いたカードではない）
+    await pressCard(other)
+    expect(sheetOf(router.state.location.state)).toEqual({ kind: 'topic', id: other, side: 'right' })
     fireEvent.keyDown(document.body, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByTestId('word-detail')).toBeNull())
     expect(document.activeElement).toBe(cardButton(other))

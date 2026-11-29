@@ -41,8 +41,10 @@ export interface TestEditionsOptions {
   /** until の日の最後の枠（until だけ渡した時は '20'） */
   untilSlot?: Slot
   /**
-   * 足す場面（makeFakeMonth の extras: failsNext・newerTopic・newerEdition・longWord・newerValues・connectorRejects。省くと何も足さない。
-   * longWord・newerValues・connectorRejects は、いちばん新しい版の order の後ろに言葉を足す（connectorRejects は2つ））
+   * 足す場面（makeFakeMonth の extras: failsNext・newerTopic・newerEdition・longWord・newerValues・connectorRejects・longWordTop。省くと
+   * 何も足さない。longWord・newerValues・connectorRejects は、いちばん新しい版の order の後ろに言葉を足す（connectorRejects は2つ）。
+   * longWordTop は、後ろではなく order の頭に上限いっぱいの言葉を1つ足す（withholdNewest は order の後ろから数えるので、longWordTop は
+   * 控えられずに端末に入る））
    */
   extras?: FakeMonthExtra[]
   /**

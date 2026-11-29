@@ -1,6 +1,6 @@
 {
   "generatedBy": "scripts/sample-variants.mjs",
-  "note": "段階2の見本の案（docs/SPEC.md の 9.・10.・12.。設計: 段階2の 5.1）。手で直さず、node scripts/sample-variants.mjs で作り直す",
+  "note": "言葉の版の見本の案（docs/WORDS-LOOKS.md。作り直しの設計の 3.8）。手で直さず、node scripts/sample-variants.mjs で作り直す",
   "themes": [
     "white",
     "dark",
@@ -8,7 +8,71 @@
   ],
   "questions": {
     "1": {
-      "title": "強調の色",
+      "title": "トップの区切り",
+      "appearances": [
+        "white"
+      ],
+      "options": [
+        {
+          "letter": "A",
+          "id": "now",
+          "label": "種類ごとに分ける"
+        },
+        {
+          "letter": "B",
+          "id": "sections-mixed",
+          "label": "区切らずに順位の順"
+        }
+      ]
+    },
+    "2": {
+      "title": "カードの印",
+      "appearances": [
+        "white"
+      ],
+      "options": [
+        {
+          "letter": "A",
+          "id": "now",
+          "label": "今"
+        },
+        {
+          "letter": "B",
+          "id": "card-no-notice",
+          "label": "「〇〇省の発表から」も出さない"
+        },
+        {
+          "letter": "C",
+          "id": "card-trigger",
+          "label": "どのカードにも、拾ったきっかけの短い言葉"
+        }
+      ]
+    },
+    "4": {
+      "title": "PC の並べ方",
+      "appearances": [
+        "white"
+      ],
+      "options": [
+        {
+          "letter": "A",
+          "id": "now",
+          "label": "今"
+        },
+        {
+          "letter": "B",
+          "id": "layout-overlay",
+          "label": "一覧は真ん中のまま、パネルを重ねる"
+        },
+        {
+          "letter": "C",
+          "id": "layout-narrow",
+          "label": "パネルを狭く"
+        }
+      ]
+    },
+    "5": {
+      "title": "事実の欄と AI の欄の見分け方",
       "appearances": [
         "white",
         "dark",
@@ -22,93 +86,18 @@
         },
         {
           "letter": "B",
-          "id": "emphasis-brighter",
-          "label": "明るめ（ダーク・ディープダークだけ）"
+          "id": "fields-quiet",
+          "label": "控えめに"
         },
         {
           "letter": "C",
-          "id": "emphasis-darker",
-          "label": "暗め"
+          "id": "fields-strong",
+          "label": "はっきりと"
         }
       ]
     },
-    "2": {
-      "title": "本文の中の用語の印",
-      "appearances": [
-        "white",
-        "dark",
-        "deep-dark"
-      ],
-      "options": [
-        {
-          "letter": "A",
-          "id": "now",
-          "label": "語の下に点線"
-        },
-        {
-          "letter": "B",
-          "id": "term-question",
-          "label": "語の後ろに小さな「？」"
-        },
-        {
-          "letter": "C",
-          "id": "term-none",
-          "label": "本文には付けない"
-        }
-      ]
-    },
-    "3": {
-      "title": "重大印の見た目",
-      "appearances": [
-        "white",
-        "dark",
-        "deep-dark"
-      ],
-      "options": [
-        {
-          "letter": "A",
-          "id": "now",
-          "label": "「重大」の札＋カードの左の太い線"
-        },
-        {
-          "letter": "B",
-          "id": "major-badge",
-          "label": "「重大」の札だけ"
-        },
-        {
-          "letter": "C",
-          "id": "major-bigger",
-          "label": "札に加えて見出しを少し大きく"
-        }
-      ]
-    },
-    "4": {
-      "title": "訂正の出し方",
-      "appearances": [
-        "white",
-        "dark",
-        "deep-dark"
-      ],
-      "options": [
-        {
-          "letter": "A",
-          "id": "now",
-          "label": "カードに「訂正あり」を出す"
-        },
-        {
-          "letter": "B",
-          "id": "correction-plain",
-          "label": "A に加えて、訂正のある話題は強調を外す"
-        },
-        {
-          "letter": "C",
-          "id": "correction-detail-only",
-          "label": "カードには出さない（詳細の上だけ）"
-        }
-      ]
-    },
-    "12": {
-      "title": "ヘッダーの同期の表示",
+    "6": {
+      "title": "利害の断りの位置",
       "appearances": [
         "white"
       ],
@@ -116,165 +105,434 @@
         {
           "letter": "A",
           "id": "now",
-          "label": "雲のアイコンと字（スマホはアイコンと小窓）"
+          "label": "今"
         },
         {
           "letter": "B",
-          "id": "sync-text",
-          "label": "字だけ（スマホは短い字）"
+          "id": "interest-mark",
+          "label": "見出しの下にも短い印"
+        },
+        {
+          "letter": "C",
+          "id": "interest-move",
+          "label": "断りを見出しの下へ移す"
+        }
+      ]
+    },
+    "7": {
+      "title": "本文の中の言葉の印と、言葉の箱",
+      "appearances": [
+        "white",
+        "dark",
+        "deep-dark"
+      ],
+      "options": [
+        {
+          "letter": "A",
+          "id": "now",
+          "label": "今"
+        },
+        {
+          "letter": "B",
+          "id": "mark-by-dest",
+          "label": "行き先で印を分ける"
+        },
+        {
+          "letter": "C",
+          "id": "note-no-search",
+          "label": "箱から探すリンクを外す"
+        }
+      ]
+    },
+    "9": {
+      "title": "出どころの並びと言葉",
+      "appearances": [
+        "white"
+      ],
+      "options": [
+        {
+          "letter": "A",
+          "id": "now",
+          "label": "今"
+        },
+        {
+          "letter": "B",
+          "id": "origins-search-first",
+          "label": "探すを記事への道しるべの前に"
+        },
+        {
+          "letter": "C",
+          "id": "origins-backing-first",
+          "label": "説明の裏付けを先に"
+        }
+      ]
+    },
+    "10": {
+      "title": "説明の時点の置き場",
+      "appearances": [
+        "white"
+      ],
+      "options": [
+        {
+          "letter": "A",
+          "id": "now",
+          "label": "今"
+        },
+        {
+          "letter": "B",
+          "id": "asof-own-line",
+          "label": "見出しの下の行に分ける"
+        },
+        {
+          "letter": "C",
+          "id": "asof-no-related",
+          "label": "つながる言葉の行には出さない"
+        }
+      ]
+    },
+    "11": {
+      "title": "「知ってる」の意味と置き場",
+      "appearances": [
+        "white"
+      ],
+      "options": [
+        {
+          "letter": "A",
+          "id": "now",
+          "label": "今"
+        },
+        {
+          "letter": "B",
+          "id": "known-head-only",
+          "label": "つながる言葉の行には置かない"
+        }
+      ]
+    },
+    "13": {
+      "title": "追いつき",
+      "appearances": [
+        "white"
+      ],
+      "options": [
+        {
+          "letter": "A",
+          "id": "now",
+          "label": "今"
+        },
+        {
+          "letter": "B",
+          "id": "catch-up-words-only",
+          "label": "ことばだけの行"
+        },
+        {
+          "letter": "C",
+          "id": "catch-up-one-list",
+          "label": "版の小見出しを出さない"
+        }
+      ]
+    },
+    "14": {
+      "title": "版の一覧の行",
+      "appearances": [
+        "white"
+      ],
+      "options": [
+        {
+          "letter": "A",
+          "id": "now",
+          "label": "今"
+        },
+        {
+          "letter": "B",
+          "id": "editions-names-only",
+          "label": "語を出さない"
+        }
+      ]
+    },
+    "15": {
+      "title": "Claude との連携の「コネクタの説明のページ」の行",
+      "appearances": [
+        "white"
+      ],
+      "options": [
+        {
+          "letter": "A",
+          "id": "now",
+          "label": "今"
+        },
+        {
+          "letter": "B",
+          "id": "claude-doc-after-pairing",
+          "label": "連携の状態の下へ"
         }
       ]
     }
   },
   "options": {
-    "emphasis-brighter": {
+    "sections-mixed": {
       "question": 1,
       "letter": "B",
-      "label": "明るめ（ダーク・ディープダークだけ）",
-      "appearances": [
-        "dark",
-        "deep-dark"
-      ],
-      "tokens": {
-        "dark": {
-          "--emphasis": "#f4ad6e"
-        },
-        "deep-dark": {
-          "--emphasis": "#d08a50"
-        }
-      },
-      "css": ":root[data-theme='dark'] {\n  --emphasis: #f4ad6e;\n}\n:root[data-theme='deep-dark'] {\n  --emphasis: #d08a50;\n}\n",
-      "notes": [
-        "ダーク #f4ad6e（5つの地でいちばん低い比 7.86:1・明るさ 0.802）",
-        "ディープダーク #d08a50（5つの地でいちばん低い比 6.16:1・明るさ 0.693）"
-      ]
-    },
-    "emphasis-darker": {
-      "question": 1,
-      "letter": "C",
-      "label": "暗め",
-      "appearances": [
-        "white",
-        "dark",
-        "deep-dark"
-      ],
-      "tokens": {
-        "white": {
-          "--emphasis": "#8f4c00"
-        },
-        "dark": {
-          "--emphasis": "#e0975a"
-        },
-        "deep-dark": {
-          "--emphasis": "#b8773f"
-        }
-      },
-      "css": ":root[data-theme='white'] {\n  --emphasis: #8f4c00;\n}\n:root[data-theme='dark'] {\n  --emphasis: #e0975a;\n}\n:root[data-theme='deep-dark'] {\n  --emphasis: #b8773f;\n}\n",
-      "notes": [
-        "ホワイト #8f4c00（5つの地でいちばん低い比 5.34:1・明るさ 0.488）",
-        "ダーク #e0975a（5つの地でいちばん低い比 6.22:1・明るさ 0.737）",
-        "ディープダーク #b8773f（5つの地でいちばん低い比 4.76:1・明るさ 0.627）"
-      ]
-    },
-    "term-question": {
-      "question": 2,
-      "letter": "B",
-      "label": "語の後ろに小さな「？」",
-      "appearances": [
-        "white",
-        "dark",
-        "deep-dark"
-      ],
-      "tokens": {},
-      "css": "[data-testid='term-mark'] {\n  text-decoration: none !important;\n}\n[data-testid='term-mark']::after {\n  content: '？';\n  margin-left: 1px;\n  font-size: 0.72em;\n  font-weight: 700;\n  line-height: 0;\n  vertical-align: super;\n  color: var(--text-muted);\n}\n",
-      "notes": [
-        "形の案（色は今のまま）"
-      ]
-    },
-    "term-none": {
-      "question": 2,
-      "letter": "C",
-      "label": "本文には付けない",
-      "appearances": [
-        "white",
-        "dark",
-        "deep-dark"
-      ],
-      "tokens": {},
-      "css": "[data-testid='term-mark'] {\n  text-decoration: none !important;\n  cursor: text !important;\n}\n[data-testid='term-note'] {\n  display: none !important;\n}\n",
-      "notes": [
-        "形の案（色は今のまま）"
-      ]
-    },
-    "major-badge": {
-      "question": 3,
-      "letter": "B",
-      "label": "「重大」の札だけ",
-      "appearances": [
-        "white",
-        "dark",
-        "deep-dark"
-      ],
-      "tokens": {},
-      "css": "[data-testid='top-card'][data-major='true'] {\n  border-left: 0 !important;\n  padding-left: 0 !important;\n}\n",
-      "notes": [
-        "形の案（色は今のまま）"
-      ]
-    },
-    "major-bigger": {
-      "question": 3,
-      "letter": "C",
-      "label": "札に加えて見出しを少し大きく",
-      "appearances": [
-        "white",
-        "dark",
-        "deep-dark"
-      ],
-      "tokens": {},
-      "css": "[data-testid='top-card'][data-major='true'] {\n  border-left: 0 !important;\n  padding-left: 0 !important;\n}\n[data-testid='top-card'][data-major='true'] h3 {\n  font-size: calc(var(--read-head) + 3px) !important;\n}\n[data-testid='topic-detail']:has(.topic-major) h3 {\n  font-size: calc(var(--read-title) + 3px) !important;\n}\n",
-      "notes": [
-        "形の案（色は今のまま）"
-      ]
-    },
-    "correction-plain": {
-      "question": 4,
-      "letter": "B",
-      "label": "A に加えて、訂正のある話題は強調を外す",
-      "appearances": [
-        "white",
-        "dark",
-        "deep-dark"
-      ],
-      "tokens": {},
-      "css": "[data-testid='top-card'][data-correction='true'] .emph,\n[data-testid='topic-detail']:has([data-testid='topic-correction']) .emph {\n  color: inherit !important;\n  font-weight: inherit !important;\n}\n",
-      "notes": [
-        "形の案（色は今のまま）"
-      ]
-    },
-    "correction-detail-only": {
-      "question": 4,
-      "letter": "C",
-      "label": "カードには出さない（詳細の上だけ）",
-      "appearances": [
-        "white",
-        "dark",
-        "deep-dark"
-      ],
-      "tokens": {},
-      "css": ".top-card-corrected {\n  display: none !important;\n}\n",
-      "notes": [
-        "形の案（色は今のまま）"
-      ]
-    },
-    "sync-text": {
-      "question": 12,
-      "letter": "B",
-      "label": "字だけ（スマホは短い字）",
+      "label": "区切らずに順位の順",
       "appearances": [
         "white"
       ],
       "tokens": {},
-      "css": "[data-testid='sync-indicator'] svg {\n  display: none !important;\n}\n[data-testid='sync-indicator'][data-sample-short] {\n  flex: 0 1 auto !important;\n  min-width: 0 !important;\n  padding: 0 4px !important;\n  font-size: 12px !important;\n}\n[data-testid='sync-indicator'][data-sample-short]::after {\n  content: attr(data-sample-short);\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n",
+      "css": "[data-testid='word-section'] .word-section-head {\n  display: none !important;\n}\n.word-section + .word-section {\n  margin-top: 0 !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "card-no-notice": {
+      "question": 2,
+      "letter": "B",
+      "label": "「〇〇省の発表から」も出さない",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": "[data-testid='word-card'] [data-sample-notice] {\n  display: none !important;\n}\n[data-testid='word-card'] .word-card-marks:not(:has(> :not([data-sample-notice]))) {\n  display: none !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "card-trigger": {
+      "question": 2,
+      "letter": "C",
+      "label": "どのカードにも、拾ったきっかけの短い言葉",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": "[data-testid='word-card'] [data-sample-notice] {\n  display: none !important;\n}\n[data-testid='word-card'] .word-card-marks:not(:has(> :not([data-sample-notice]))) {\n  display: none !important;\n}\n[data-testid='word-card'][data-sample-trigger]::after {\n  content: attr(data-sample-trigger);\n  display: block;\n  margin-top: var(--sp-2);\n  font-size: 12px;\n  line-height: 1.5;\n  color: var(--text-muted);\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "layout-overlay": {
+      "question": 4,
+      "letter": "B",
+      "label": "一覧は真ん中のまま、パネルを重ねる",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": ".top-wide.has-panel {\n  grid-template-columns: minmax(0, 1fr) !important;\n}\n.top-wide.has-panel .top-panel-lane {\n  position: fixed !important;\n  top: calc(var(--header-h) + var(--safe-top)) !important;\n  right: 0;\n  width: var(--panel-w);\n  z-index: 5;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "layout-narrow": {
+      "question": 4,
+      "letter": "C",
+      "label": "パネルを狭く",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": ".top-wide {\n  --panel-w: clamp(340px, 30vw, 440px) !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "fields-quiet": {
+      "question": 5,
+      "letter": "B",
+      "label": "控えめに",
+      "appearances": [
+        "white",
+        "dark",
+        "deep-dark"
+      ],
+      "tokens": {},
+      "css": "[data-testid='word-basis'] {\n  padding: 0 !important;\n  border-color: transparent !important;\n}\n[data-testid='word-now-part'][data-t='ai'] {\n  background: none !important;\n}\n[data-testid='word-field'][data-field='view'] {\n  padding: 0 0 0 var(--sp-4) !important;\n  border: 0 !important;\n  border-left: 4px solid var(--border-strong) !important;\n  border-radius: 0 !important;\n  background: none !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "fields-strong": {
+      "question": 5,
+      "letter": "C",
+      "label": "はっきりと",
+      "appearances": [
+        "white",
+        "dark",
+        "deep-dark"
+      ],
+      "tokens": {},
+      "css": "[data-testid='word-basis'].is-ai {\n  border-style: solid !important;\n  background: var(--surface-3) !important;\n  color: var(--text) !important;\n}\n[data-testid='word-now-part'][data-t='ai'] {\n  border: 1px solid var(--border-strong) !important;\n  border-left-width: 4px !important;\n  border-radius: var(--radius-sm);\n  background: var(--surface-3) !important;\n}\n[data-testid='word-field'][data-field='view'] {\n  border-width: 2px !important;\n  background: var(--surface-3) !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "interest-mark": {
+      "question": 6,
+      "letter": "B",
+      "label": "見出しの下にも短い印",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": "[data-testid='word-detail']:has([data-testid='word-interest']) .word-head::after {\n  content: 'AI の利害の断りがあります（AI の見方の所）';\n  align-self: flex-start;\n  padding: 0 6px;\n  border: 1px solid var(--border-strong);\n  border-radius: var(--radius-sm);\n  font-size: 12px;\n  line-height: 1.6;\n  color: var(--text-muted);\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "interest-move": {
+      "question": 6,
+      "letter": "C",
+      "label": "断りを見出しの下へ移す",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": "[data-testid='word-detail'] .word-interests {\n  display: none !important;\n}\n[data-testid='word-detail'] .word-head[data-sample-interest]::after {\n  content: attr(data-sample-interest);\n  white-space: pre-line;\n  font-size: 13px;\n  line-height: 1.6;\n  color: var(--text);\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "mark-by-dest": {
+      "question": 7,
+      "letter": "B",
+      "label": "行き先で印を分ける",
+      "appearances": [
+        "white",
+        "dark",
+        "deep-dark"
+      ],
+      "tokens": {},
+      "css": "[data-testid='term-mark'][data-dest='word'] {\n  text-decoration-style: solid !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "note-no-search": {
+      "question": 7,
+      "letter": "C",
+      "label": "箱から探すリンクを外す",
+      "appearances": [
+        "white",
+        "dark",
+        "deep-dark"
+      ],
+      "tokens": {},
+      "css": "[data-testid='word-detail'] [data-testid='term-note'] .term-note-search,\n[data-testid='word-detail'] [data-testid='term-note'] .term-note-small {\n  display: none !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "origins-search-first": {
+      "question": 9,
+      "letter": "B",
+      "label": "探すを記事への道しるべの前に",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": ".word-origins > .word-origin:has([data-testid='word-trigger']) {\n  order: -2;\n}\n.word-origins > .word-origin:has([data-testid='word-search']) {\n  order: -1;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "origins-backing-first": {
+      "question": 9,
+      "letter": "C",
+      "label": "説明の裏付けを先に",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": ".word-origins > .word-origin:last-child {\n  order: -1;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "asof-own-line": {
+      "question": 10,
+      "letter": "B",
+      "label": "見出しの下の行に分ける",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": "[data-testid='word-asof'] {\n  flex-basis: 100%;\n  order: 1;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "asof-no-related": {
+      "question": 10,
+      "letter": "C",
+      "label": "つながる言葉の行には出さない",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": ".word-related-asof {\n  display: none !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "known-head-only": {
+      "question": 11,
+      "letter": "B",
+      "label": "つながる言葉の行には置かない",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": "[data-testid='word-related'] > [data-testid='term-known'],\n[data-testid='word-related'] > .term-known-mark,\n[data-testid='word-related'] > .term-known-done {\n  display: none !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "catch-up-words-only": {
+      "question": 13,
+      "letter": "B",
+      "label": "ことばだけの行",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": "[data-testid='catch-up-row'] .catch-up-text {\n  display: none !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "catch-up-one-list": {
+      "question": 13,
+      "letter": "C",
+      "label": "版の小見出しを出さない",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": "[data-testid='catch-up-edition'] .catch-up-edition-head {\n  display: none !important;\n}\n.catch-up-list {\n  gap: 0 !important;\n}\n[data-testid='catch-up-edition'] + [data-testid='catch-up-edition'] .catch-up-rows {\n  border-top: 0 !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "editions-names-only": {
+      "question": 14,
+      "letter": "B",
+      "label": "語を出さない",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": "[data-testid='editions-row'] .editions-row-words {\n  display: none !important;\n}\n",
+      "notes": [
+        "形の案（色は今のまま）"
+      ]
+    },
+    "claude-doc-after-pairing": {
+      "question": 15,
+      "letter": "B",
+      "label": "連携の状態の下へ",
+      "appearances": [
+        "white"
+      ],
+      "tokens": {},
+      "css": "[data-testid='claude-connector-doc'] {\n  order: 1;\n}\n[data-testid='claude-pairing'] ~ :not([data-testid='claude-connector-doc']) {\n  order: 2;\n}\n",
       "notes": [
         "形の案（色は今のまま）"
       ]
@@ -282,11 +540,7 @@
   },
   "asked": {
     "questions": [],
-    "tokens": {
-      "white": {},
-      "dark": {},
-      "deep-dark": {}
-    },
+    "tokens": {},
     "css": ""
   }
 }

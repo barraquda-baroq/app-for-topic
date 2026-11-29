@@ -3,7 +3,7 @@
 // - makeFakeEdition({ date, slot, seed }): 1つの枠の版と、その5つの言葉と、辞書の束（その版で足した語。辞書がまだ空なので、使った語の全部）
 // - makeFakeMonth({ until, days }): 何日分かの版。作れなかった枠・訂正・また話題に・30日の網（つながる言葉で前の版の言葉どうしがつながる）を
 //   含める。extras で場面を足す（いちばん新しい枠の作れなかった印・新しい形の言葉 v: 3・新しい形の版 v: 2・上限いっぱいの言葉・知らない
-//   値と欄のある言葉・コネクタなら断る形の言葉。後の3つは W2 で足した）
+//   値と欄のある言葉・コネクタなら断る形の言葉・上限いっぱいの言葉を順位の頭に。上限いっぱい〜断る形の3つは W2、順位の頭は W3d で足した）
 // - fakeRecordsOf: 記録を、コネクタが足す順（言葉 → 辞書の束 → 版。作った時刻の順）に並べる（エミュレーターに入れる道具・偽のクラウド用）
 // 返すのは記録（docs/SPEC.md の 7.1〜7.3 の型）と、言葉ごとの控え（kept。組み立ての元にした資料の控え・候補の控えと、辞書に足す語。記録には
 // 写らない物も含む。src/test/fixtures/fakeInputs.ts が書く係の入力に戻すのに使う）。外側の文書（RecordDoc）は src/sync/codec.ts で作る。
@@ -515,8 +515,8 @@ const indexWord = (c: SpecContext): WordSpec => {
     field: 'economy',
     head: c.names.index,
     asOf: null,
-    oneLine: '〇〇市場に上場する会社の株価の動きを、1つの数にまとめた作り物の指数。',
-    what: `${X}は、〇〇市場に上場している会社のうち、決まった数の会社の株価をもとに計算する作り物の株価指数です。基準の日の値を100として、いまの値がどれだけ上がったか、下がったかを示します。会社ごとの株価に、会社の大きさに応じた重みを付けて足し合わせるので、大きな会社の株価が動くと、指数も大きく動きます。値は取引のある日に何度も計算し直され、取引の終わりの値がその日の値になります。会社が市場から外れた時は、別の会社と入れ替えて計算を続けます。どの会社を入れるかは、年に一度見直されます。`,
+    oneLine: '〇〇市場で売り買いされる会社の株価の動きを、1つの数にした作り物の指数。',
+    what: `${X}は、〇〇市場で売り買いされている会社のうち、決まった数の会社の株価をもとに計算する作り物の株価指数です。基準の日の値を100として、いまの値がどれだけ上がったか、下がったかを示します。会社ごとの株価に、会社の大きさに応じた重みを付けて足し合わせるので、大きな会社の株価が動くと、指数も大きく動きます。値は取引のある日に何度も計算し直され、取引の終わりの値がその日の値になります。会社が市場から外れた時は、別の会社と入れ替えて計算を続けます。どの会社を入れるかは、年に一度見直されます。`,
     why: `株価指数は、市場全体の調子をひと目で知るための物差しです。${X}が上がっていれば、多くの会社の株が買われていて、この先の景気がよくなると見る人が多いと読めます。年金や投資信託の中には、${X}と同じ動きをめざして株を持つ物があり、指数の上がり下がりが、老後のためのお金や積み立ての額に関わります。株価指数は、会社の決算や為替の動き、海外の市場の動きでも上下します。ニュースでは、前の日と比べて何ポイント動いたかの形でよく伝えられますが、何割動いたかで見ると、ほかの日と比べやすくなります。一方で、指数は一部の大きな会社の動きに引っぱられやすく、市場全体のようすと食い違うこともあるので、指数だけで景気のよしあしを決めつけないことが大切です。`,
     now: [
       {
@@ -1261,10 +1261,15 @@ export interface FakeMonthOptions {
  *   checkWord は断るが、アプリの repairWord は直して出す）。noView は1位の言葉を写し、立場が1つ（AI の見方の所を出さない）・急上昇の語が
  *   見出しの語と違う（きっかけの語を出さない）・無い出典を指す refs（捨てる）。noPaths は4位の言葉（立場3つ）を写し、進む先が2つだけ
  *   （進む先だけを出さない。立場と分かれ目は出す）
+ * - longWordTop: いちばん新しい版の order と topics の頭（上の3語の1つ目）に、上限いっぱいの言葉（longWord と同じ形で、語・別名・立場・
+ *   つながる言葉・出典の題と URL の札が違う物。見出しの語は RECORD_LIMITS.word の境目ちょうどの 40字）を1つ足す（版の一覧の行・トップの
+ *   カードで、長い語が語の並びの頭に出る場面。longWord は6語目なので、版の一覧の行では「ほか n語」に入って見えない）。ほかの場面を決め
+ *   終えた後に足すので、既定の5語・ほかの extras の言葉の id・中身・順位は変えない。記録の順位の数（rank）は、足した言葉の後ろの番号
+ *   （order の長さ＋1。ほかの言葉と重ねない）で、order の頭の位置とは合わない（アプリは順位の数を出さず、order の順に並べる）
  * newerTopic・newerEdition の記録は、送る直前の確かめ（checkWord・checkEdition）の v で断られる（アプリより新しいコネクタの記録の見本）。
- * 足した言葉は辞書の束（termPack）に入れない（アプリは束を受け取らない）。控え（kept）は longWord だけが持つ（src/test/fixtures/fakeInputs.ts
- * で書く係の入力に戻し、組み立てが境目ちょうどの字数の文を切らずに同じ記録に戻す事を確かめる。newerValues・connectorRejects は組み立てでは
- * 作れない形なので控えを持たない）
+ * 足した言葉は辞書の束（termPack）に入れない（アプリは束を受け取らない）。控え（kept）は longWord・longWordTop だけが持つ
+ * （src/test/fixtures/fakeInputs.ts で書く係の入力に戻し、組み立てが境目ちょうどの字数の文を切らずに同じ記録に戻す事を確かめる。
+ * newerValues・connectorRejects は組み立てでは作れない形なので控えを持たない）
  */
 export const FAKE_MONTH_EXTRAS = [
   'failsNext',
@@ -1273,6 +1278,7 @@ export const FAKE_MONTH_EXTRAS = [
   'longWord',
   'newerValues',
   'connectorRejects',
+  'longWordTop',
 ] as const
 export type FakeMonthExtra = (typeof FAKE_MONTH_EXTRAS)[number]
 
@@ -1290,6 +1296,8 @@ export interface FakeMonthExtraScenes {
   newerValues?: string
   /** connectorRejects: いちばん新しい版に足した、コネクタなら断る形の言葉の id（noView = 立場1つ、noPaths = 進む先が立場の数より少ない） */
   connectorRejects?: { noView: string; noPaths: string }
+  /** longWordTop: いちばん新しい版の order の頭に足した、上限いっぱいの言葉の id */
+  longWordTop?: string
 }
 
 export interface FakeMonthScenes {
@@ -1469,7 +1477,8 @@ export function makeFakeMonth(opts: FakeMonthOptions): FakeMonth {
     editionFails.push(failOf(next.date, next.slot, `${seed}/${editionId}/run`))
     extraScenes.failsNext = editionId
   }
-  // 足す言葉（いちばん新しい版の order の後ろ。既定の5語の id・中身は変えない。控えは longWord だけ）
+  // addWord で後ろに足す言葉（いちばん新しい版の order の後ろ。既定の5語の id・中身は変えない）。そのうち控えを持つのは longWord だけ
+  // （longWordTop は下で order の頭に足し、控えを持つ）
   const addWord = (word: WordItem, kept?: FakeWordKept): string => {
     newest.topics.push(word)
     newest.edition = { ...newest.edition, order: [...newest.edition.order, word.id] }
@@ -1506,6 +1515,14 @@ export function makeFakeMonth(opts: FakeMonthOptions): FakeMonth {
   const notYet = index.related.find((r) => r.termId === notYetId)
   if (!notYet || editions.some((e) => e.topics.some((t) => t.termId === notYetId)))
     throw new Error('作り物の版のいちばん新しい版の1位に、まだ見出しにしていないつながる言葉がありません')
+  // 上限いっぱいの言葉を順位の頭に（ほかの場面を決め終えた後。順位で引く rankOf・ほかの extras の言葉の順位を替えないように）
+  if (extras.has('longWordTop')) {
+    const built = longWordOf(index, newest.kept[index.id], nextRank(), LONG_WORD_TOP_LOOK)
+    newest.topics.unshift(built.word)
+    newest.edition = { ...newest.edition, order: [built.word.id, ...newest.edition.order] }
+    newest.kept[built.word.id] = built.kept
+    extraScenes.longWordTop = built.word.id
+  }
   return {
     editions,
     editionFails,
@@ -1557,19 +1574,35 @@ function fittedTerm(label: string, n: number): string {
 /** https://example.com/… の URL をちょうど n 字にする */
 const fittedUrl = (head: string, n: number): string => head + 'a'.repeat(Math.max(0, n - head.length))
 
+/** 上限いっぱいの言葉の名前の札（語・別名・立場・つながる言葉・出典の題の頭と、URL の道の頭。場面ごとに替えて、語が重ならないように） */
+interface LongWordLook {
+  tag: string
+  path: string
+}
+/** extras の longWord の札 */
+const LONG_WORD_LOOK: LongWordLook = { tag: '長い言葉', path: 'long' }
+/** extras の longWordTop の札（longWord と語・URL が重ならない） */
+const LONG_WORD_TOP_LOOK: LongWordLook = { tag: '上位の長い言葉', path: 'long-top' }
+
 /**
- * 上限いっぱいの言葉（extras の longWord）。1位の言葉（いま話題・道しるべ3件・府省と辞典の裏付け）の形を写し、どの欄も RECORD_LIMITS.word の
+ * 上限いっぱいの言葉（extras の longWord・longWordTop。名前の札は look）。1位の言葉（いま話題・道しるべ3件・府省と辞典の裏付け）の形を写し、どの欄も RECORD_LIMITS.word の
  * 境目ちょうどの字数・数にする: 見出しの語 40字・読み 60字・別名 5つ（各 40字）・一言で 60字・どういうもの？ 500字・なぜ大事？ 700字・
  * いま世界では 8つ（合計 600字）・AI の見方（立場4つ（名前 30字）・合計 800字）・つながる言葉 8語（語 40字・一行 100字）・道しるべ 3件
  * （題 200字・URL 500字）・裏付け 4本（題 200字・URL 2,000字・掲載日時の補足 100字）・探す語 40字・利害の断り 2つ。checkWord で断る物は無い。
  * 控え（候補の控え・資料の控え・辞書に足す語）は1位の言葉の控えを写して、この言葉の字数にそろえる（見出しの語もつながる言葉も辞書に無い語）
  */
-function longWordOf(base: WordItem, baseKept: FakeWordKept | undefined, rank: number): WordBuild {
+function longWordOf(
+  base: WordItem,
+  baseKept: FakeWordKept | undefined,
+  rank: number,
+  look: LongWordLook = LONG_WORD_LOOK,
+): WordBuild {
   if (!baseKept?.candidate || baseKept.materials.length === 0)
     throw new Error(`作り物の言葉 ${base.id} の控え（候補・資料）がありません`)
   const L = RECORD_LIMITS.word
   const e = base.editionId
-  const word = fittedTerm(`長い言葉の見本・${e}・`, L.word)
+  const { tag, path } = look
+  const word = fittedTerm(`${tag}の見本の`, L.word)
   const stanceText = 90
   const pathText = 30
   const split = L.viewTotal - L.stances * (L.stanceName + stanceText + 2 * pathText)
@@ -1578,8 +1611,8 @@ function longWordOf(base: WordItem, baseKept: FakeWordKept | undefined, rank: nu
     const src = base.sources[i % base.sources.length]
     return {
       ...src,
-      title: filledText(`長い言葉の裏付け${pad2(i + 1)}の題`, L.sourceTitle),
-      url: fittedUrl(`${FAKE_URL_PREFIX}long/${e}/${pad2(i + 1)}/`, L.url),
+      title: filledText(`${tag}の裏付け${pad2(i + 1)}の題`, L.sourceTitle),
+      url: fittedUrl(`${FAKE_URL_PREFIX}${path}/${e}/${pad2(i + 1)}/`, L.url),
       ...(i === L.sources - 1 ? { publishedAt: null, publishedNote: filledText('掲載日時の補足', L.publishedNote) } : {}),
     }
   })
@@ -1590,7 +1623,7 @@ function longWordOf(base: WordItem, baseKept: FakeWordKept | undefined, rank: nu
     word,
     termId: termIdOf(word),
     reading: fittedTerm('ながいことばのみほんのご', L.reading),
-    aliases: Array.from({ length: L.aliases }, (_, i) => fittedTerm(`長い言葉の別名${pad2(i + 1)}・`, L.alias)),
+    aliases: Array.from({ length: L.aliases }, (_, i) => fittedTerm(`${tag}の別名${pad2(i + 1)}・`, L.alias)),
     oneLine: filledText('上限いっぱいの長さの一言の説明の見本', L.oneLine),
     what: filledText('上限いっぱいの長さのどういうものかの説明の見本', L.what),
     why: filledText('上限いっぱいの長さのなぜ大事かの説明の見本', L.why),
@@ -1600,7 +1633,7 @@ function longWordOf(base: WordItem, baseKept: FakeWordKept | undefined, rank: nu
     }),
     view: {
       stances: leans.map((lean, i) => ({
-        name: fittedTerm(`長い言葉の立場${pad2(i + 1)}・`, L.stanceName),
+        name: fittedTerm(`${tag}の立場${pad2(i + 1)}・`, L.stanceName),
         lean,
         text: filledText(`立場${pad2(i + 1)}の言い分`, stanceText),
         refs: [],
@@ -1614,7 +1647,7 @@ function longWordOf(base: WordItem, baseKept: FakeWordKept | undefined, rank: nu
       note: null,
     },
     related: Array.from({ length: L.related }, (_, i) => {
-      const term = fittedTerm(`長い言葉のつながる言葉${pad2(i + 1)}・`, L.relatedTerm)
+      const term = fittedTerm(`${tag}のつながる言葉${pad2(i + 1)}・`, L.relatedTerm)
       return {
         termId: termIdOf(term),
         term,
@@ -1627,7 +1660,7 @@ function longWordOf(base: WordItem, baseKept: FakeWordKept | undefined, rank: nu
     articles: base.articles.map((a, i) => ({
       ...a,
       title: filledText(`${a.title}・長い題の見本`, L.articleTitle),
-      url: fittedUrl(`${FAKE_URL_PREFIX}news/${e}/long-${i + 1}/`, L.articleUrl),
+      url: fittedUrl(`${FAKE_URL_PREFIX}news/${e}/${path}-${i + 1}/`, L.articleUrl),
     })),
     searchQuery: word,
     sources,
@@ -1683,7 +1716,7 @@ function longWordOf(base: WordItem, baseKept: FakeWordKept | undefined, rank: nu
  * 見出しの語は「新しい値の見本」（ほかの作り物の語と重ならない）。記録の形の版は 2 のまま
  */
 function newerValuesWordOf(base: WordItem, rank: number): WordItem {
-  const word = `新しい値の見本・${base.editionId}`
+  const word = '新しい値の見本'
   const stances = base.view.stances.map((s, i) => (i === 1 ? { ...s, lean: 'neutral' } : s))
   const out = {
     ...base,
@@ -1724,10 +1757,10 @@ function newerValuesWordOf(base: WordItem, rank: number): WordItem {
 /**
  * コネクタなら断る形の言葉（extras の connectorRejects の noView）。1位の言葉（立場2つ・急上昇の語が見出しの語と同じ）を写し、立場を1つに
  * （進む先も1つ）、急上昇の語を見出しの語と違う語に、いま世界では の初めの出典つきの文の refs に無い出典の番号を足す。アプリの repairWord は
- * AI の見方を出さず（view: null）、きっかけの語を出さず（trigger.term: null）、無い出典の番号を捨てる。見出しの語は「断る形の見本・…・1」
+ * AI の見方を出さず（view: null）、きっかけの語を出さず（trigger.term: null）、無い出典の番号を捨てる。見出しの語は「断る形の見本その1」
  */
 function noViewWordOf(base: WordItem, rank: number): WordItem {
-  const word = `断る形の見本・${base.editionId}・1`
+  const word = '断る形の見本その1'
   const first = base.now.findIndex((p) => p.t === 'checked')
   const [stance] = base.view.stances
   if (!stance || first < 0 || base.trigger.kind !== 'trends')
@@ -1756,10 +1789,10 @@ function noViewWordOf(base: WordItem, rank: number): WordItem {
 
 /**
  * コネクタなら断る形の言葉（extras の connectorRejects の noPaths）。4位の言葉（立場3つ）を写し、進む先を初めの2つの立場の分だけにする。
- * アプリの repairWord は立場3つと分かれ目を出し、進む先だけを出さない（paths: null）。見出しの語は「断る形の見本・…・2」
+ * アプリの repairWord は立場3つと分かれ目を出し、進む先だけを出さない（paths: null）。見出しの語は「断る形の見本その2」
  */
 function noPathsWordOf(base: WordItem, rank: number): WordItem {
-  const word = `断る形の見本・${base.editionId}・2`
+  const word = '断る形の見本その2'
   if (base.view.stances.length < 3 || base.view.paths === null)
     throw new Error(`作り物の言葉 ${base.id} は、断る形の見本の元にできません（立場3つと進む先が要る）`)
   const out: WordItem = {

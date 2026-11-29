@@ -1,25 +1,36 @@
 // @vitest-environment node
-// 段階2の見本で撮る物の一覧（e2e/samples/shots.ts）と作り物（e2e/samples/sampleEditions.ts）が、設計（段階2の 5.2・5.3）の撮る画面・場面・
-// 切り抜きをすべて持ち、切り抜きの四角が見せたい所を囲むかを、ブラウザを使わずに確かめる（設計: 段階2の 5.6。DS の
-// scripts/sample-shots.test.mjs から）。切り抜きの四角は、セレクタごとに箱を決めた作り物のページで計算する
-import { readFileSync } from 'node:fs'
+// 言葉の版の見本で撮る物の一覧（e2e/samples/shots.ts）と作り物（e2e/samples/sampleEditions.ts）が、作り直しの設計の 3.8 の画面・場面・
+// 問いの切り抜きをすべて持ち、場面の言葉が見せたい形の作り物で、切り抜きの四角が見せたい所を囲むかを、ブラウザを使わずに確かめる
+// （9.2 の W3d。段階2の scripts/sample-shots.test.mjs から）。切り抜きの四角は、セレクタごとに箱を決めた作り物のページで計算する
+import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { CATCH_UP_MIN, catchUpTargetIds } from '../src/domain/catchUp.ts'
 import { latestSlotAt } from '../src/domain/jst.ts'
+import { repairWord } from '../src/domain/repair.ts'
+import { findTermHits, headTermOf, wordTextFields } from '../src/domain/termMarks.ts'
+import { destinationOf, netTermsOf } from '../src/domain/wordNet.ts'
 import { testIds } from '../src/features/top/testIds.ts'
-import { OWNER_MISSING_REASON } from '../src/sync/syncView.ts'
+import { FAKE_OUTLETS } from '../src/test/fixtures/fakeOutlets.ts'
 import { SAMPLE_LATE, SAMPLE_NOW, sampleEditions, sampleMonth, sampleScenes } from '../e2e/samples/sampleEditions.ts'
 import {
   CROPS,
+  DETAIL_SCROLLER,
+  SAMPLE_ATTRS,
   SHOTS,
-  SYNC_REASONS,
-  SYNC_STATES,
+  SIZES,
+  TOUCH_SIZES,
   VIEWPORTS,
+  clipOf,
+  cropAppearancesOf,
   cropName,
+  cropOptionsOf,
+  fieldSelector,
+  pictureNames,
   shotName,
   shotNow,
   shotOf,
   topOf,
+  triggerLabelOf,
   unionBox,
 } from '../e2e/samples/shots.ts'
 
@@ -53,65 +64,115 @@ function fakePage(boxes, viewport = VIEWPORTS.L) {
 }
 
 const scenes = sampleScenes()
-const card = (id) =>
-  `:is(${['all', 'jp', 'world', 'other'].map((s) => `[data-testid="top-section"][data-section="${s}"]`).join(', ')}) [data-testid="top-card"][data-topic-id="${id}"]`
-const detail = (id) => `[data-testid="topic-detail"][data-topic-id="${id}"]`
+const month = sampleMonth()
+const newest = month.editions.at(-1)
+const shown = (raw) => {
+  const r = repairWord(raw, { outlets: FAKE_OUTLETS })
+  if (r.kind !== 'ok') throw new Error('作り物の言葉を写しにできません')
+  return r.value
+}
+const allWords = month.editions.flatMap((e) => e.topics).map(shown)
+const wordOf = (id, from = allWords) => {
+  const w = from.find((x) => x.id === id)
+  if (!w) throw new Error(`作り物の言葉 ${id} がありません`)
+  return w
+}
+/** 詳細に出る本文の中の言葉の印（欄の道・語・行き先。アプリの WordDetail と同じ作り方） */
+const marksOf = (word, words = allWords) =>
+  findTermHits(wordTextFields(word), netTermsOf(word, words), headTermOf(word)).map((h) => ({
+    key: h.key,
+    termId: h.termId,
+    dest: destinationOf(h.termId, words).kind,
+  }))
+const detail = (id) => `[data-testid="word-detail"][data-word-id="${id}"]`
+/** その id の切り抜き */
+const crop = (id) => CROPS.find((c) => c.id === id)
 
-describe('撮る画面（設計: 段階2の 5.2 の表）', () => {
-  it('表の画面を、表の行き先と幅で撮る（L は 1400×900、S は 390×844）', () => {
+describe('撮る画面（作り直しの設計の 3.8）', () => {
+  it('言葉の版の画面と場面を、決めた行き先と大きさで撮る（主な画面は 360px も）', () => {
     const rows = SHOTS.map((s) => [s.id, s.size, s.part ?? null, s.hash])
     expect(rows).toEqual([
       ['top', 'L', null, '/'],
+      ['top', 'M', null, '/'],
       ['top', 'S', null, '/'],
-      ['top-genre', 'S', null, '/'],
-      ['top-read', 'L', null, '/'],
-      ['top-read', 'S', null, '/'],
+      ['top', 'XS', null, '/'],
       ['top-bottom', 'S', null, '/'],
+      ['top-read', 'S', null, '/'],
+      ['top-read', 'L', null, '/'],
+      ['top-long', 'XS', null, '/'],
+      ['again-note', 'S', null, '/'],
       ['newer', 'S', null, '/'],
-      ['detail-major', 'L', null, '/'],
-      ['detail-major', 'S', 'top', '/'],
-      ['detail-major', 'S', 'middle', '/'],
-      ['detail-major', 'S', 'bottom', '/'],
-      ['detail-world', 'L', null, '/'],
-      ['detail-politics', 'S', 'stakeholders', '/'],
-      ['detail-politics', 'S', 'timeline', '/'],
-      ['detail-ai', 'S', null, '/'],
-      ['detail-none', 'S', 'rank8', '/'],
-      ['detail-none', 'S', 'rank10', '/'],
-      ['detail-chain', 'L', null, '/'],
-      ['detail-chain', 'S', 'top', '/'],
-      ['detail-chain', 'S', 'followup', '/'],
-      ['detail-twice', 'S', null, '/'],
-      ['detail-long', 'S', null, '/'],
-      ['term-open', 'L', null, '/'],
-      ['term-open', 'S', null, '/'],
-      ['clip-dialog', 'S', null, '/e/2026-11-13-12'],
-      ['catch-up', 'L', 'band', '/'],
-      ['catch-up', 'L', 'page', '/catch-up'],
+      ['detail-trend', 'L', null, '/'],
+      ['detail-trend', 'M', null, '/'],
+      ['detail-trend', 'S', 'top', '/'],
+      ['detail-trend', 'S', 'now', '/'],
+      ['detail-trend', 'S', 'view', '/'],
+      ['detail-trend', 'S', 'related', '/'],
+      ['detail-trend', 'S', 'origins', '/'],
+      ['detail-trend', 'XS', 'top', '/'],
+      ['detail-ai', 'S', 'top', '/'],
+      ['detail-ai', 'S', 'view', '/'],
+      ['detail-notice', 'S', 'top', '/'],
+      ['detail-notice', 'S', 'origins', '/'],
+      ['detail-staple', 'L', null, '/'],
+      ['detail-staple', 'S', 'top', '/'],
+      ['detail-staple', 'S', 'view', '/'],
+      ['detail-staple', 'S', 'related', '/'],
+      ['detail-staple', 'S', 'origins', '/'],
+      ['detail-note', 'S', 'now', '/'],
+      ['detail-note', 'S', 'view', '/'],
+      ['detail-note', 'S', 'related', '/'],
+      ['detail-note', 'S', 'origins', '/'],
+      ['detail-noview', 'S', null, '/'],
+      ['detail-long', 'S', 'top', '/'],
+      ['detail-long', 'XS', 'top', '/'],
+      ['term-note', 'S', null, '/'],
+      ['term-note', 'L', null, '/'],
+      ['term-mark', 'S', null, '/'],
+      ['net-step', 'S', null, '/'],
+      ['net-step', 'L', null, '/'],
+      ['clip-dialog', 'S', null, '/'],
+      ['clip-dialog', 'S', 'end', '/'],
       ['catch-up', 'S', 'band', '/'],
       ['catch-up', 'S', 'page', '/catch-up'],
-      ['catch-up-none', 'S', null, '/'],
+      ['catch-up', 'L', 'page', '/catch-up'],
       ['editions', 'S', null, '/editions'],
+      ['editions', 'XS', 'long', '/editions'],
+      ['editions', 'S', 'receiving', '/editions'],
       ['status-failed', 'S', null, '/'],
       ['status-not-arrived', 'S', null, '/'],
       ['status-waiting', 'S', null, '/'],
       ['status-receiving', 'S', null, '/'],
       ['status-newer', 'S', null, '/'],
       ['empty', 'S', null, '/'],
-      ['settings', 'S', 'display', '/'],
       ['settings', 'S', 'known', '/'],
-      ['text-size', 'S', 'top-s', '/'],
-      ['text-size', 'S', 'detail-s', '/'],
-      ['text-size', 'S', 'top-m', '/'],
-      ['text-size', 'S', 'detail-m', '/'],
-      ['text-size', 'S', 'top-l', '/'],
-      ['text-size', 'S', 'detail-l', '/'],
+      ['settings', 'S', 'claude', '/'],
     ])
-    expect(VIEWPORTS).toEqual({ L: { width: 1400, height: 900 }, S: { width: 390, height: 844 } })
+    expect(VIEWPORTS).toEqual({
+      XS: { width: 360, height: 780 },
+      S: { width: 390, height: 844 },
+      M: { width: 768, height: 1024 },
+      L: { width: 1400, height: 900 },
+    })
+    expect(SIZES).toEqual(['L', 'M', 'S', 'XS'])
+    expect(TOUCH_SIZES).toEqual(['XS', 'S', 'M'])
+    // 主な画面（トップ・1位の詳細・上限いっぱいの語・版の一覧）は 360px でも撮る
+    for (const id of ['top', 'detail-trend', 'detail-long', 'editions', 'top-long'])
+      expect(
+        SHOTS.some((s) => s.id === id && s.size === 'XS'),
+        id,
+      ).toBe(true)
     // 3つの外観で撮る。ファイルの名前は重ならない
     const names = SHOTS.flatMap((s) => APPEARANCES.map((a) => shotName(s, a)))
     expect(names).toHaveLength(SHOTS.length * 3)
     expect(new Set(names).size).toBe(names.length)
+  })
+
+  it('追いつきの画面の題は、作れなかった版（11/14 12:00版）が並ばない事を言う（追いつきの画面は版の言葉だけを並べ、作れなかった枠を出さない）', () => {
+    for (const s of SHOTS.filter((x) => x.id === 'catch-up' && x.part === 'page')) {
+      expect(s.title).toContain('作れなかったので並ばない')
+      expect(s.title).not.toContain('作れなかった枠')
+    }
   })
 
   it('時刻: いつもは 14:10、20:00版の場面（作れなかった・まだ届いていない・待っている・新しい形）は 20:40', () => {
@@ -123,7 +184,7 @@ describe('撮る画面（設計: 段階2の 5.2 の表）', () => {
     expect(latestSlotAt(new Date(SAMPLE_LATE).getTime())).toEqual({ date: '2026-11-15', slot: '20' })
   })
 
-  it('作り物は、版なし（empty）のほかはどれも基本の作り物（種 samples・7日分・強調した語句を正す訂正）に場面を足した物', () => {
+  it('作り物は、版なし（empty）のほかはどれも基本の作り物（種 samples・7日分）に場面を足した物。段階2の消えた場面（correctsEmphasis）は使わない', () => {
     for (const s of SHOTS) {
       const editions = s.open?.().editions
       if (s.id === 'empty') {
@@ -132,20 +193,36 @@ describe('撮る画面（設計: 段階2の 5.2 の表）', () => {
       }
       const e = editions ?? sampleEditions()
       expect(e, s.id).toMatchObject({ until: '2026-11-15', days: 7, seed: 'samples' })
-      expect(e.extras, s.id).toContain('correctsEmphasis')
+      expect(e.extras ?? [], s.id).not.toContain('correctsEmphasis')
     }
-    const open = (id) => SHOTS.find((s) => s.id === id).open()
-    expect(open('status-failed').editions.extras).toContain('failsNext')
+    const open = (id, part = undefined) => SHOTS.find((s) => s.id === id && s.part === part).open()
+    expect(open('status-failed').editions.extras).toEqual(['failsNext'])
     expect(open('status-waiting').editions).toMatchObject({ untilSlot: '20', withholdNewest: 2 })
-    expect(open('status-receiving').editions).toMatchObject({ onlyNewest: true, withholdNewest: 20 })
-    expect(open('status-newer').editions).toMatchObject({ untilSlot: '20', extras: ['correctsEmphasis', 'newerEdition'] })
-    expect(open('newer').editions.extras).toContain('newerTopic')
+    expect(open('status-receiving').editions).toMatchObject({ onlyNewest: true, withholdNewest: 5 })
+    expect(open('status-newer').editions).toMatchObject({ untilSlot: '20', extras: ['newerEdition'] })
+    expect(open('newer').editions.extras).toEqual(['newerTopic'])
+    expect(open('top-long').editions.extras).toEqual(['longWordTop'])
+    expect(open('detail-noview').editions.extras).toEqual(['connectorRejects'])
+    expect(open('editions', 'long').editions.extras).toEqual(['longWordTop'])
+    expect(open('editions', 'receiving').editions).toMatchObject({ withholdNewest: 2 })
+  })
+
+  it('撮る前に探す部品のクラスは、今の部品にある（名前が替わったら、ここで分かる）', () => {
+    const src = new URL('../src/features/', import.meta.url)
+    const tsx = readdirSync(src, { recursive: true })
+      .map(String)
+      .filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'))
+      .map((f) => readFileSync(new URL(f, src), 'utf8'))
+      .join('\n')
+    for (const cls of ['word-head', 'word-one-line', 'word-related-term', 'again-open', 'word-interests'])
+      expect(tsx, cls).toMatch(new RegExp(`className=[^>]*[\\s"'\`{]${cls}(?![\\w-])`))
+    expect(tsx).toMatch(/<h3 className="word-card-head">\s*<button/)
+    expect(SAMPLE_ATTRS).toEqual(['data-sample-trigger', 'data-sample-notice', 'data-sample-interest'])
+    expect(fieldSelector('now')).toBe('[data-testid="word-field"][data-field="now"]')
   })
 })
 
-describe('見本の作り物（設計: 段階2の 5.3）', () => {
-  const month = sampleMonth()
-
+describe('見本の作り物（場面の言葉が、見せたい形の作り物）', () => {
   it('11/09 12:00〜11/15 12:00 の 12版で、いちばん新しい版は 11/15 12:00版、11/14 12:00 は作れなかった印だけ', () => {
     const ids = month.editions.map((e) => e.edition.id)
     expect(ids).toHaveLength(12)
@@ -153,72 +230,108 @@ describe('見本の作り物（設計: 段階2の 5.3）', () => {
     expect(ids.at(-1)).toBe('2026-11-15-12')
     expect(scenes.newestEditionId).toBe('2026-11-15-12')
     expect(month.scenes.failedEditionId).toBe('2026-11-14-12')
-    expect(ids).not.toContain('2026-11-14-12')
     expect(month.editionFails.map((f) => f.editionId)).toEqual(['2026-11-14-12'])
+    expect([1, 2, 3, 4, 5].map(scenes.rank)).toEqual(newest.edition.order)
   })
 
-  it('場面の話題は、いちばん新しい版のその順位の話題（重大印・世界の政治・AI・スポーツ・訂正2件・上限いっぱい）', () => {
-    const newest = month.editions.at(-1)
-    const topic = (id) => newest.topics.find((t) => t.id === id)
-    expect(topic(scenes.major)).toMatchObject({ major: true, region: 'jp' })
-    expect(topic(scenes.major).conclusion.breaking).toBe(true)
-    expect(topic(scenes.world)).toMatchObject({ region: 'world', genre: 'politics' })
-    expect(topic(scenes.ai)).toMatchObject({ genre: 'ai' })
-    expect(topic(scenes.sports)).toMatchObject({ genre: 'sports' })
-    expect(topic(scenes.none).view.kind).toBe('none')
-    expect(topic(scenes.long)).toBeTruthy()
-    expect(newest.edition.order.indexOf(scenes.twice)).toBe(4)
-    expect(month.corrections.filter((c) => c.topicId === scenes.twice)).toHaveLength(2)
+  it('1位: きょうの話題の言葉（急上昇の語が見出しと同じ・道しるべ3件・利害の断り maker・前にも・出典つきの文と AI の知識の文・本文の中の箱を開く印）', () => {
+    const w = wordOf(scenes.trend)
+    expect(w).toMatchObject({ kind: 'trend', interest: ['maker'] })
+    expect(w.trigger).toMatchObject({ kind: 'trends', term: w.word })
+    expect(w.articles).toHaveLength(3)
+    expect(w.prevDate).toBeTruthy()
+    expect(new Set(w.now.map((p) => p.t))).toEqual(new Set(['checked', 'ai', 'point']))
+    expect(w.related.some((r) => r.termId === scenes.net.notYet.termId)).toBe(true)
+    expect(destinationOf(scenes.net.notYet.termId, allWords).kind).toBe('note')
+    expect(scenes.knownTermIds).toEqual(w.related.slice(0, 3).map((r) => r.termId))
   })
 
-  it('続報の鎖: 11/13 12:00版 → 11/14 20:00版 → 11/15 12:00版の14位。3本目には強調した語句を正す訂正がある', () => {
-    expect(scenes.chain.map((id) => id.slice(0, 13))).toEqual(['2026-11-13-12', '2026-11-14-20', '2026-11-15-12'])
-    expect(month.editions.at(-1).edition.order.indexOf(scenes.chain[2])).toBe(13)
-    expect(scenes.chainFirstEditionId).toBe('2026-11-13-12')
-    expect(SHOTS.find((s) => s.id === 'clip-dialog').hash).toBe(`/e/${scenes.chainFirstEditionId}`)
-    expect(month.scenes.extras.correctsEmphasis.topicId).toBe(scenes.chain[2])
-    const closure = month.corrections.filter((c) => c.topicId === scenes.chain[2])
-    expect(closure).toHaveLength(1)
+  it('2位は AI の知識で書いた言葉（欄の印が両方 AI の知識・利害の断り maker と ai・説明の時点）、3位は府省の発表から選んだ人の言葉', () => {
+    const ai = wordOf(scenes.aiKnowledge)
+    expect(ai).toMatchObject({ kind: 'trend', interest: ['maker', 'ai'], asOf: '2026-11' })
+    expect([ai.basis.what.by, ai.basis.why.by]).toEqual(['ai', 'ai'])
+    const notice = wordOf(scenes.notice)
+    expect(notice.trigger.kind).toBe('notice')
+    expect(triggerLabelOf(newest.topics.find((t) => t.id === scenes.notice).trigger)).toMatch(/の発表から$/)
+  })
+
+  it('4位: 知っておきたい言葉（立場3つ・訂正2件・説明の時点・前の言葉から）', () => {
+    const w = wordOf(scenes.staple)
+    expect(w).toMatchObject({ kind: 'staple', asOf: '2026-11' })
+    expect(w.view.stances).toHaveLength(3)
+    expect(month.scenes.corrections.twice).toBe(scenes.staple)
+    expect(month.corrections.filter((c) => c.topicId === scenes.staple)).toHaveLength(2)
+    expect(scenes.net.deepen.wordId).toBe(scenes.staple)
     // 作り物の訂正は、どれも見本の時刻より前に足した物（この先の時刻の訂正を出さない）
     expect(month.corrections.every((c) => c.createdAt <= new Date(SAMPLE_NOW).getTime())).toBe(true)
   })
 
-  it('既読にする5本は国内の話題（1位の後）、「知ってる」にする3語は1位の話題の用語', () => {
-    const newest = month.editions.at(-1)
-    expect(scenes.readTopicIds).toHaveLength(5)
-    for (const id of scenes.readTopicIds) expect(newest.topics.find((t) => t.id === id)?.region).toBe('jp')
-    expect(scenes.readTopicIds).not.toContain(scenes.major)
-    const terms = newest.topics.find((t) => t.id === scenes.major).terms.map((t) => t.termId)
-    expect(scenes.knownTermIds).toHaveLength(3)
-    for (const id of scenes.knownTermIds) expect(terms).toContain(id)
+  it('5位: 立場の分かれない言葉（note）・利害の断り ai。「なぜ大事？」に箱を開く印、「いま世界では」に詳細へ進む印、時点のあるつながる言葉', () => {
+    const w = wordOf(scenes.note)
+    expect(w.view).toMatchObject({ stances: [] })
+    expect(w.view.note).toBeTruthy()
+    expect(w.interest).toEqual(['ai'])
+    const marks = marksOf(w)
+    expect(marks.some((m) => m.key === 'why' && m.dest === 'note')).toBe(true)
+    expect(marks.some((m) => m.key.startsWith('now.') && m.dest === 'word')).toBe(true)
+    expect(w.related.some((r) => r.asOf)).toBe(true)
+    // 進む先（net-step）は、5位のつながる言葉から1つ前の版の言葉へ
+    expect(scenes.net.toWord.fromWordId).toBe(scenes.note)
+    expect(destinationOf(scenes.net.toWord.termId, allWords)).toEqual({ kind: 'word', wordId: scenes.net.toWord.wordId })
   })
 
-  it('追いつき: 11/13 12:00版までを見た並びは見ていない版が2つ（帯が出る）、11/13 20:00版までは1つ（出ない。■8 の境）', () => {
+  it('既読にする2語は、きょうの話題の言葉と知っておきたい言葉から1語ずつ（どちらの区切りも残る）', () => {
+    expect(scenes.readWordIds.map((id) => wordOf(id).kind)).toEqual(['trend', 'staple'])
+  })
+
+  it('また話題に: 30日より前に届けた語の行（前の言葉を出せない行）がある', () => {
+    const entry = newest.edition.again.find((a) => a.termId === scenes.again.ledgerTermId)
+    expect(entry).toBeTruthy()
+    expect(entry.wordId).toBeNull()
+  })
+
+  it('足した場面: AI の見方が null の言葉（利害の断りは残る）・上限いっぱいの語（順位の頭・40字）', () => {
+    const rejects = sampleMonth(sampleEditions({ extras: ['connectorRejects'] }))
+    const noView = wordOf(scenes.noView, rejects.editions.at(-1).topics.map(shown))
+    expect(noView.view).toBeNull()
+    expect(noView.interest.length).toBeGreaterThan(0)
+    const long = sampleMonth(sampleEditions({ extras: ['longWordTop'] })).editions.at(-1)
+    expect(long.edition.order[0]).toBe(scenes.longTop)
+    expect([...long.topics.find((t) => t.id === scenes.longTop).word]).toHaveLength(40)
+  })
+
+  it('追いつき: 11/13 12:00版までを見た並びは、見ていない版が2つ（帯が出る）', () => {
     const editionIds = month.editions.map((e) => e.edition.id)
     const now = new Date(SAMPLE_NOW).getTime()
-    const targets = (seen) =>
-      catchUpTargetIds({ now, editionIds, seen: { [seen]: { seen: true } }, shownId: scenes.newestEditionId })
-    expect(targets(scenes.catchUpSeen)).toEqual(['2026-11-14-20', '2026-11-13-20'])
-    expect(targets(scenes.catchUpSeen).length).toBeGreaterThanOrEqual(CATCH_UP_MIN)
-    expect(targets(scenes.catchUpNoneSeen)).toEqual(['2026-11-14-20'])
-    expect(targets(scenes.catchUpNoneSeen).length).toBeLessThan(CATCH_UP_MIN)
+    const targets = catchUpTargetIds({
+      now,
+      editionIds,
+      seen: { [scenes.catchUpSeen]: { seen: true } },
+      shownId: scenes.newestEditionId,
+    })
+    expect(targets).toEqual(['2026-11-14-20', '2026-11-13-20'])
+    expect(targets.length).toBeGreaterThanOrEqual(CATCH_UP_MIN)
   })
 
-  it('20:00版の場面: 作れなかった印・待っている版・新しい形の版・新しい形の話題が、作り物にある', () => {
-    const failed = sampleMonth(sampleEditions({ extras: ['failsNext'] }), SAMPLE_LATE)
-    expect(failed.scenes.extras.failsNext).toBe('2026-11-15-20')
-    const waiting = sampleMonth(sampleEditions({ untilSlot: '20', withholdNewest: 2 }), SAMPLE_LATE)
-    expect(waiting.editions.at(-1).edition.id).toBe('2026-11-15-20')
-    const newer = sampleMonth(sampleEditions({ untilSlot: '20', extras: ['newerEdition'] }), SAMPLE_LATE)
-    expect(newer.scenes.extras.newerEdition).toBe('2026-11-15-20')
-    // 新しい形の話題は、いちばん新しい版の20位（id は基本の作り物と同じ）
-    const newerTopic = sampleMonth(sampleEditions({ extras: ['newerTopic'] }))
-    expect(newerTopic.scenes.extras.newerTopic).toBe(scenes.rank(20))
+  it('■2 の C の見本だけの言葉: 急上昇・府省の発表・定番の3つの種類（知らない種類は出さない）', () => {
+    expect(triggerLabelOf({ kind: 'trends' })).toBe('急上昇の語から')
+    expect(triggerLabelOf({ kind: 'notice', outlet: '〇〇省' })).toBe('〇〇省の発表から')
+    expect(triggerLabelOf({ kind: 'staple', via: 'deepen' })).toBe('定番（前の言葉のつながりから）')
+    expect(triggerLabelOf({ kind: 'staple', via: 'basic' })).toBe('定番（発表に出てくる基本の言葉）')
+    expect(triggerLabelOf({ kind: 'staple', via: 'field' })).toBe('定番（分野の巡りから）')
+    expect(triggerLabelOf({ kind: 'later' })).toBeNull()
+    expect(triggerLabelOf(null)).toBeNull()
   })
 })
 
 describe('問いごとの切り抜き', () => {
-  it('どの切り抜きにも撮る画面があり、問いは variants.json にあり、撮る案の字はその問いの物', () => {
+  /** 撮る切り抜きの名前（案 × 外観。その外観を変えない案は撮らない） */
+  const cropNames = () =>
+    CROPS.flatMap((c) =>
+      cropAppearancesOf(c, variants).flatMap((a) => cropOptionsOf(c, variants, a).map((o) => cropName(c, o.letter, a))),
+    )
+
+  it('どの切り抜きにも撮る画面があり、問いは variants.json にあり、撮る案の字と外観はその問いの物', () => {
     const byQuestion = {}
     for (const c of CROPS) {
       expect(() => shotOf(c), c.id).not.toThrow()
@@ -229,61 +342,60 @@ describe('問いごとの切り抜き', () => {
           q.options.map((o) => o.letter),
           c.id,
         ).toContain(l)
+      for (const a of c.appearances ?? []) expect(q.appearances, c.id).toContain(a)
       byQuestion[c.question] = [...(byQuestion[c.question] ?? []), c.id]
     }
-    expect(byQuestion[1]).toEqual(['emphasis-card', 'emphasis-detail'])
-    expect(byQuestion[2]).toEqual(['term'])
-    expect(byQuestion[3]).toEqual(['major-card', 'major-detail'])
-    expect(byQuestion[4]).toEqual(['correction-card', 'correction-detail'])
-    // ■12: 8つの状態 × PC・スマホ・スマホの小窓、「同期できません」の理由ごとに PC
-    expect(byQuestion[12]).toHaveLength(SYNC_STATES.length * 3 + SYNC_REASONS.length)
-  })
-
-  it('撮る切り抜きの数（案 × 外観。その外観を変えない案は撮らない）と、名前が重ならないこと。1回の公開（255 ファイル）に収まる', () => {
-    const names = CROPS.flatMap((c) => {
-      const q = variants.questions[String(c.question)]
-      return q.appearances.flatMap((a) =>
-        q.options
-          .filter(
-            (o) =>
-              (!c.letters || c.letters.includes(o.letter)) && (o.id === 'now' || variants.options[o.id].appearances.includes(a)),
-          )
-          .map((o) => cropName(c, o.letter, a)),
-      )
+    expect(byQuestion).toEqual({
+      1: ['sections'],
+      2: ['cards'],
+      4: ['layout'],
+      5: ['basis', 'now', 'view'],
+      6: ['interest-head', 'interest-view'],
+      7: ['term-box', 'term-word'],
+      9: ['origins'],
+      10: ['asof-head', 'asof-head-pc', 'asof-related'],
+      11: ['known-related'],
+      13: ['catch-up'],
+      14: ['editions'],
+      15: ['claude'],
     })
-    // ■1: 2か所 ×（ホワイト A・C ＋ ダーク A・B・C ＋ ディープダーク A・B・C）。■2: 9。■3・■4: 2か所 × 9。■12: 8 + 16 + 8 + 7
-    expect(names).toHaveLength(16 + 9 + 18 + 18 + 39)
-    expect(new Set(names).size).toBe(names.length)
-    expect(names).not.toContain('q1-emphasis-card-B-white')
-    expect(names).toContain('q12-sync-offline-S-B-white')
-    expect(names).not.toContain('q12-sync-offline-L-B-white')
-    // 画面の一覧（3外観）＋切り抜き＋見本のページ
-    expect(SHOTS.length * 3 + names.length + 1).toBeLessThanOrEqual(255)
+    // 案のある問いには、どれも切り抜きがある
+    expect(Object.keys(variants.questions).map(Number)).toEqual(Object.keys(byQuestion).map(Number))
   })
 
-  it('同期の表示の8つは SyncView の8つの種類、理由は src/sync/syncView.ts の言葉（持ち主の記録が無い時を含む）と「不明なエラー」', () => {
-    expect(SYNC_STATES.map((s) => s.view.kind)).toEqual([
-      'synced',
-      'sending',
-      'pending',
-      'downloading',
-      'offline',
-      'quota',
-      'outdated',
-      'error',
-    ])
-    expect(SYNC_REASONS).toHaveLength(7)
-    expect(SYNC_REASONS[0]).toBe(OWNER_MISSING_REASON)
-    expect(SYNC_REASONS.at(-1)).toBe('不明なエラー')
-    const src = readFileSync(new URL('../src/sync/syncView.ts', import.meta.url), 'utf8')
-    for (const r of SYNC_REASONS.slice(1, -1)) expect(src, r).toContain(`'${r}'`)
+  it('撮る切り抜きの数と、名前が重ならないこと。画面の一覧（3外観）＋切り抜き＋見本のページが1回の公開（255 ファイル）に収まる', () => {
+    const names = cropNames()
+    // ■1 2・■2 3・■4 3・■5 3か所 × 3案 × 3外観・■6 3 + 2・■7（箱 A・C と進む印 A・B）× 3外観・■9 3・■10 2 + 2 + 2・■11 2・■13 3・
+    // ■14 2・■15 2
+    expect(names).toHaveLength(2 + 3 + 3 + 27 + 5 + 12 + 3 + 6 + 2 + 3 + 2 + 2)
+    expect(new Set(names).size).toBe(names.length)
+    expect(names).toContain('q5-view-C-deep-dark')
+    expect(names).toContain('q7-term-word-B-dark')
+    expect(names).toContain('q10-asof-head-pc-B-white')
+    expect(names).not.toContain('q6-interest-view-B-white')
+    // ■7 の B（詳細へ進む印だけを替える）は、箱を開く印だけが写る term-box では撮らない（A と同じ絵になるので）
+    for (const a of APPEARANCES) expect(names).not.toContain(`q7-term-box-B-${a}`)
+    expect(SHOTS.length * 3 + names.length + 1).toBeLessThanOrEqual(255)
+    // 撮る側が expected.json に書く名前のすべて（見本のページは、これに無い前の控えを出さない）
+    const all = pictureNames(variants)
+    expect(all).toEqual([...SHOTS.flatMap((s) => APPEARANCES.map((a) => shotName(s, a))), ...names])
+    expect(new Set(all).size).toBe(all.length)
+  })
+
+  it('見せたい所が撮る画面より長い切り抜き（■2・■9・■13・■14・■15）は、その切り抜きだけ画面を縦に大きくして撮る（幅は撮る画面のまま）', () => {
+    const tall = CROPS.filter((c) => c.viewport).map((c) => c.id)
+    expect(tall).toEqual(['cards', 'origins', 'catch-up', 'editions', 'claude'])
+    for (const c of CROPS.filter((c) => c.viewport)) {
+      expect(c.viewport.width, c.id).toBe(VIEWPORTS[c.shot.size].width)
+      expect(c.viewport.height, c.id).toBeGreaterThan(VIEWPORTS[c.shot.size].height)
+    }
+    // ■11 は B で行が短くなるので、案ごとに欄の箱で切る（固めた四角だと、次の欄が写る）
+    expect(crop('known-related').fixedArea).toBeFalsy()
   })
 })
 
 describe('切り抜きの四角', () => {
-  const crop = (id) => CROPS.find((c) => c.id === id)
-
-  it('unionBox: 見えている箱を合わせ、pad だけ広げて画面の中に収める（見えない箱は飛ばし、無ければ止める）', async () => {
+  it('unionBox: 見えている箱を合わせ、pad だけ広げて画面の中に収める（見えない箱は飛ばし、無ければ止める）。画面の外へはみ出した要素があれば cut', async () => {
     const page = fakePage({
       a: [{ x: 10, y: 20, width: 100, height: 50 }],
       b: [
@@ -292,62 +404,165 @@ describe('切り抜きの四角', () => {
       ],
     })
     const box = await unionBox(page, [page.locator('a'), page.locator('b')], 8)
-    expect(box).toEqual({ x: 2, y: 12, width: 1398, height: 888 })
+    expect(box).toEqual({ x: 2, y: 12, width: 1398, height: 888, cut: '画面の端' })
+    // 余白だけが画面の外へ出るのは、切れたとしない
+    expect(await unionBox(page, [page.locator('a')], 30)).toEqual({ x: 0, y: 0, width: 140, height: 100 })
     await expect(unionBox(page, [page.locator('none')])).rejects.toThrow()
-    expect(topOf({ x: 0, y: 700, width: 390, height: 900 }, 460, VIEWPORTS.S)).toEqual({ x: 0, y: 700, width: 390, height: 144 })
+    // 上から決めた高さだけの切り抜きは、わざと下を切るので cut を外し、partial（撮る前に下の端を字の行の間へ上げる）を付ける
+    expect(topOf({ x: 0, y: 700, width: 390, height: 900, cut: '画面の端' }, 460, VIEWPORTS.S)).toEqual({
+      x: 0,
+      y: 700,
+      width: 390,
+      height: 144,
+      partial: true,
+    })
+    // 撮る時の clip は四角だけ
+    expect(clipOf({ x: 1, y: 2, width: 3, height: 4, cut: 'x', partial: true })).toEqual({ x: 1, y: 2, width: 3, height: 4 })
   })
 
-  it('■1: カードは1位のカード、詳細はシートの中の詳細の上 460px（testid だけで探す）', async () => {
+  it('■1・■2: 種類の区切りを合わせた所。■4: PC の画面の全部', async () => {
     const page = fakePage(
       {
-        [card(scenes.major)]: [{ x: 16, y: 150, width: 358, height: 180 }],
-        [detail(scenes.major)]: [{ x: 0, y: 80, width: 390, height: 3000 }],
+        '[data-testid="word-section"]': [
+          { x: 16, y: 80, width: 358, height: 300 },
+          { x: 16, y: 412, width: 358, height: 200 },
+        ],
       },
       VIEWPORTS.S,
     )
-    expect(await crop('emphasis-card').area(page)).toEqual({ x: 8, y: 142, width: 374, height: 196 })
-    expect(await crop('emphasis-detail').area(page)).toEqual({ x: 0, y: 72, width: 390, height: 460 })
-    expect(page.asked).toContain(card(scenes.major))
+    expect(await crop('sections').area(page)).toEqual({ x: 8, y: 72, width: 374, height: 548 })
+    expect(await crop('cards').area(page)).toEqual({ x: 8, y: 72, width: 374, height: 548 })
+    expect(crop('cards').prepare).toBeTypeOf('function')
+    expect(await crop('layout').area(fakePage({}))).toEqual({ x: 0, y: 0, width: 1400, height: 900 })
   })
 
-  it('■2: 開いた語と説明の箱を、詳細の見出し（h3）のすぐ下から、詳細の幅（左右に 12px 広げる）で（案を差し込む前に1回だけ決める）', async () => {
-    const d = detail(scenes.major)
+  it('■5: 欄の箱（いま世界では は欄の全部、AI の見方は上の 560px、欄の印は詳細の上の 460px）', async () => {
+    const trend = detail(scenes.trend)
     const page = fakePage(
       {
-        [`${d} [data-testid="term-mark"][aria-expanded="true"]`]: [{ x: 120, y: 300, width: 40, height: 24 }],
-        [`${d} [data-testid="term-note"]`]: [{ x: 16, y: 330, width: 358, height: 120 }],
-        [`${d} h3`]: [{ x: 16, y: 120, width: 358, height: 64 }],
-        [d]: [{ x: 16, y: 80, width: 358, height: 3000 }],
+        [`${trend} ${fieldSelector('now')}`]: [{ x: 16, y: 100, width: 358, height: 400 }],
+        [`${trend} ${fieldSelector('view')}`]: [{ x: 16, y: 60, width: 358, height: 1400 }],
+        [detail(scenes.aiKnowledge)]: [{ x: 0, y: 60, width: 390, height: 3000 }],
       },
       VIEWPORTS.S,
     )
-    expect(crop('term').fixedArea).toBe(true)
-    // 上の端は見出しの下の端（184）＋4。下の端は説明の箱の下（450）＋16
-    expect(await crop('term').area(page)).toEqual({ x: 4, y: 188, width: 382, height: 278 })
-    // 印が見出しのすぐ下の行にある時は、印の 8px 上から
+    expect(await crop('now').area(page)).toEqual({ x: 8, y: 92, width: 374, height: 416 })
+    expect(await crop('view').area(page)).toEqual({ x: 8, y: 52, width: 374, height: 560, partial: true })
+    expect(await crop('basis').area(page)).toEqual({ x: 0, y: 52, width: 390, height: 460, partial: true })
+  })
+
+  it('■6: 見出しと一言で（案ごとに差し込んだ後に決める）と、AI の見方の頭（差し込む前に1回だけ決める）', async () => {
+    const trend = detail(scenes.trend)
+    const page = fakePage(
+      {
+        [`${trend} .word-head`]: [{ x: 16, y: 120, width: 358, height: 80 }],
+        [`${trend} .word-one-line`]: [{ x: 16, y: 210, width: 358, height: 48 }],
+        [`${trend} ${fieldSelector('view')}`]: [{ x: 16, y: 60, width: 358, height: 1400 }],
+      },
+      VIEWPORTS.S,
+    )
+    expect(crop('interest-head').fixedArea).toBeFalsy()
+    expect(crop('interest-head').prepare).toBeTypeOf('function')
+    expect(await crop('interest-head').area(page)).toEqual({ x: 8, y: 112, width: 374, height: 154 })
+    expect(crop('interest-view').fixedArea).toBe(true)
+    expect(await crop('interest-view').area(page)).toEqual({ x: 8, y: 52, width: 374, height: 360, partial: true })
+  })
+
+  it('■7・■9・■10・■11: その言葉のその欄（箱を開いた「なぜ大事？」・いま世界では・出どころ・見出し・つながる言葉）', async () => {
+    const box = { x: 16, y: 100, width: 358, height: 300 }
+    const want = { x: 8, y: 92, width: 374, height: 316 }
+    const cases = [
+      ['term-word', `${detail(scenes.note)} ${fieldSelector('now')}`],
+      ['origins', `${detail(scenes.trend)} ${fieldSelector('origins')}`],
+      ['asof-related', `${detail(scenes.note)} ${fieldSelector('related')}`],
+      ['known-related', `${detail(scenes.trend)} ${fieldSelector('related')}`],
+    ]
+    for (const [id, sel] of cases) {
+      const page = fakePage({ [sel]: [box] }, VIEWPORTS.S)
+      expect(await crop(id).area(page), id).toEqual(want)
+      expect(page.asked, id).toContain(sel)
+    }
+    const head = fakePage({ [`${detail(scenes.staple)} .word-head`]: [box] }, VIEWPORTS.S)
+    expect(await crop('asof-head').area(head)).toEqual(want)
+    // PC の右のパネルの見出し（読みの長い語でも時点が見出しの横に入る幅）
+    expect(crop('asof-head-pc').shot).toEqual({ id: 'detail-staple', size: 'L' })
+    const pc = fakePage({ [`${detail(scenes.staple)} .word-head`]: [{ x: 820, y: 260, width: 560, height: 40 }] })
+    expect(await crop('asof-head-pc').area(pc)).toEqual({ x: 812, y: 252, width: 576, height: 56 })
+  })
+
+  it('■7 の箱: 押した印の上（行の高さが読めない作り物のページでは 8px 上。欄の上の端より上には出ない）から、開いた箱の下の端まで（欄の幅）', async () => {
+    const why = `${detail(scenes.note)} ${fieldSelector('why')}`
+    const page = fakePage(
+      {
+        [why]: [{ x: 16, y: 100, width: 358, height: 600 }],
+        [`${why} [data-testid="term-mark"][aria-expanded="true"]`]: [{ x: 120, y: 400, width: 60, height: 24 }],
+        [`${why} [data-testid="term-note"]`]: [{ x: 16, y: 430, width: 358, height: 200 }],
+      },
+      VIEWPORTS.S,
+    )
+    expect(await crop('term-box').area(page)).toEqual({ x: 8, y: 392, width: 374, height: 246 })
+    // 印が欄の頭の近くなら、欄の上の端（pad 8）から
     const near = fakePage(
       {
-        [`${d} [data-testid="term-mark"][aria-expanded="true"]`]: [{ x: 120, y: 186, width: 40, height: 24 }],
-        [`${d} [data-testid="term-note"]`]: [{ x: 16, y: 216, width: 358, height: 120 }],
-        [`${d} h3`]: [{ x: 16, y: 120, width: 358, height: 64 }],
-        [d]: [{ x: 16, y: 80, width: 358, height: 3000 }],
+        [why]: [{ x: 16, y: 100, width: 358, height: 600 }],
+        [`${why} [data-testid="term-mark"][aria-expanded="true"]`]: [{ x: 120, y: 96, width: 60, height: 24 }],
+        [`${why} [data-testid="term-note"]`]: [{ x: 16, y: 180, width: 358, height: 200 }],
       },
       VIEWPORTS.S,
     )
-    expect(await crop('term').area(near)).toEqual({ x: 4, y: 178, width: 382, height: 174 })
+    expect(await crop('term-box').area(near)).toEqual({ x: 8, y: 92, width: 374, height: 296 })
   })
 
-  it('■12: PC はヘッダーの右の 560px、スマホはヘッダーの全部と開いた小窓', async () => {
-    const header = { x: 0, y: 0, width: 1400, height: 52 }
-    const pc = fakePage({ [`[data-testid="app-header"]`]: [header] })
-    expect(await crop('sync-offline-L').area(pc)).toEqual({ x: 840, y: 0, width: 560, height: 52 })
-    const phone = fakePage(
+  it('シート・パネルの中の欄は、シート・パネルの中のスクロールする所（シートの下の［クリップ］の帯の上）に収め、欄がその外へはみ出したら cut', async () => {
+    const sel = `${detail(scenes.trend)} ${fieldSelector('origins')}`
+    const page = fakePage(
       {
-        [`[data-testid="app-header"]`]: [{ x: 0, y: 0, width: 390, height: 52 }],
-        [`[data-testid="${testIds.syncPopup}"]`]: [{ x: 120, y: 50, width: 260, height: 60 }],
+        [sel]: [{ x: 16, y: 100, width: 358, height: 600 }],
+        [DETAIL_SCROLLER]: [{ x: 0, y: 140, width: 390, height: 620 }],
       },
       VIEWPORTS.S,
     )
-    expect(await crop('sync-offline-S-popup').area(phone)).toEqual({ x: 0, y: 0, width: 390, height: 122 })
+    expect(await crop('origins').area(page)).toEqual({
+      x: 8,
+      y: 140,
+      width: 374,
+      height: 568,
+      cut: 'シート・パネルの見えている所の端',
+    })
+    // 欄の全部が見えている所に入れば、余白がはみ出すだけでは cut にしない
+    const inside = fakePage(
+      {
+        [sel]: [{ x: 16, y: 144, width: 358, height: 610 }],
+        [DETAIL_SCROLLER]: [{ x: 0, y: 140, width: 390, height: 620 }],
+      },
+      VIEWPORTS.S,
+    )
+    expect(await crop('origins').area(inside)).toEqual({ x: 8, y: 140, width: 374, height: 620 })
+    // 上から決めた高さだけの切り抜き（AI の見方の上）は、下がシートの帯にかかっても cut にしない
+    const view = fakePage(
+      {
+        [`${detail(scenes.trend)} ${fieldSelector('view')}`]: [{ x: 16, y: 400, width: 358, height: 1400 }],
+        [DETAIL_SCROLLER]: [{ x: 0, y: 140, width: 390, height: 620 }],
+      },
+      VIEWPORTS.S,
+    )
+    expect(await crop('view').area(view)).toEqual({ x: 8, y: 392, width: 374, height: 368, partial: true })
+    expect(DETAIL_SCROLLER).toBe('.modal.topic-sheet .modal-body, .topic-panel-body')
+  })
+
+  it('■13・■14・■15: 追いつきの画面・版の一覧の行・「Claude との連携」の区切り（画面の中に収め、画面より長ければ cut）', async () => {
+    const tall = { x: 16, y: 60, width: 358, height: 2000 }
+    for (const [id, sel] of [
+      ['catch-up', `[data-testid="${testIds.catchUpPage}"]`],
+      ['editions', `[data-testid="${testIds.editionsRow}"]`],
+      ['claude', '[data-testid="claude-settings"]'],
+    ]) {
+      const page = fakePage({ [sel]: [tall] }, VIEWPORTS.S)
+      expect(await crop(id).area(page), id).toEqual({ x: 8, y: 52, width: 374, height: 792, cut: '画面の端' })
+      // 縦に大きくした画面（切り抜きの viewport）に入る長さなら、切らずに全部
+      const vp = crop(id).viewport ?? VIEWPORTS[crop(id).shot.size]
+      const fits = fakePage({ [sel]: [{ x: 16, y: 60, width: vp.width - 32, height: vp.height - 100 }] }, vp)
+      expect(await crop(id).area(fits), id).toEqual({ x: 8, y: 52, width: vp.width - 16, height: vp.height - 100 + 16 })
+    }
   })
 })

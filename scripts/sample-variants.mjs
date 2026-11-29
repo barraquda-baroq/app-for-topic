@@ -1,35 +1,29 @@
-// 段階2の見本で作者に見比べてもらう案を作る（docs/SPEC.md の 9.・10.・12.。設計: 段階2の 3.2・5.1・5.4。DS の
-// scripts/sample-variants.mjs から、TS の問いの分だけを写した）。
+// 言葉の版の見本で作者に見比べてもらう案を作る（作り直しの設計の 3.8・9.2 の W3d。問いの文は docs/WORDS-LOOKS.md）。段階2の
+// scripts/sample-variants.mjs（DS の物から）を写して、言葉の版の問いに作り直した。
 //   node scripts/sample-variants.mjs            → e2e/samples/variants.json に書き出す（いつも同じ結果。リポジトリに入れる）
-//   node scripts/sample-variants.mjs --check    → 書き出し済みの e2e/samples/variants.json が src/styles.css と合っているかだけ確かめる
-//   node scripts/sample-variants.mjs --emit css --pick emphasis-darker@white
-//                                               → 作者が選んだ案の値を、src/styles.css に書く形で出す（形の案は、差し込んだ CSS を出す）
+//   node scripts/sample-variants.mjs --check    → 書き出し済みの e2e/samples/variants.json が作り直した物と合っているかだけ確かめる
+//   node scripts/sample-variants.mjs --emit css --pick sections-mixed,fields-quiet
+//                                               → 作者が選んだ案の、差し込んだ CSS を出す（部品の CSS を直す手がかり）
 //   node scripts/sample-variants.mjs --emit spec --pick …
-//                                               → 同じ値を、仕様書の表の行の形で出す（17. の作者の答え・10. の TS の色の表）
-// 案（見本のページの A・B・C。「今」= A は今の src/styles.css のまま。何も差し込まない）:
-//   emphasis-brighter  ■1 B  本文の強調の色（--emphasis）を明るめに（ダーク・ディープダークだけ。ホワイトは今の色がもう5つの地で 4.5:1 を
-//                            守るいちばん明るい色なので、明るめは作れない。設計: 段階2の 3.2）
-//   emphasis-darker    ■1 C  同じく暗めに（3つの外観）
-//   term-question      ■2 B  本文の中の用語の印を、点線の代わりに語の後ろの小さな「？」にする（形の案）
-//   term-none          ■2 C  本文には印を付けない（下の用語の一覧だけ。押す所も箱も出さない形にする）
-//   major-badge        ■3 B  重大印を「重大」の札だけにする（カードの左の太い線を消す）
-//   major-bigger       ■3 C  札に加えて、重大の話題の見出しを少し大きくする（カードの左の線は消す）
-//   correction-plain   ■4 B  「訂正あり」に加えて、訂正のある話題の強調を外す（カードと詳細）
-//   correction-detail-only ■4 C  カードの「訂正あり」を出さない（詳細の上の「訂正: …」だけ）
-//   sync-text          ■12 B ヘッダーの同期の表示を字だけにする（スマホは段階1の短い字。字は撮る時に e2e/samples/samples.spec.ts が
-//                            src/sync/syncView.ts の syncShortLabel で入れる data-sample-short から出す）
-// ■4 の D（次の版の上でも知らせる）・■12 の C（［今すぐ同期］と設定の「同期」）は、データの形・部品を足す案なので絵を作らない（文だけ）。
-// 色の案は、src/styles.test.ts と同じ決まり（字 4.5:1 を5つの地で・用語の印と重大印の線 3:1・強調はオレンジ・ディープダークの強調は本文の字より
-// 暗い・差し色とログインの画面はグレー）で確かめ、通らない案は書き出さずに止める（checkTheme。条件で地を減らさない）。
-// 形の案は、testid（src/features/top/testIds.ts）の印と、部品の CSS のクラスで差し替える（使うクラスが今の画面の CSS にあることは
-// scripts/sample-variants.test.mjs で確かめる）。DS のラベルの24色・区分の地・土日祝・差し色の濃さの作り方は写さない（TS に無い色）。
-// アプリの中には入らない（見本は e2e/samples/samples.spec.ts が page.addStyleTag で差し込んで撮る）。
-// 作者の答え（ANSWERS）はまだ無い（2026-11-15。答えが来たら、選んだ値を src/styles.css に入れ、答える前の値を ASKED_TOKENS・ASKED_SHAPE_CSS に
-// 残す。答えた問いの切り抜きは、その値を敷いてから撮るので、見本のページを作り直しても A・B・C は見比べてもらった時と同じ絵になる。DS の作り）
+//                                               → 同じ案を、仕様書に書く行の形で出す
+// 案（見本のページの A・B・C。「今」= A は今の画面のまま。何も差し込まない）は、どれも形の案（撮る時だけ CSS を差し込む。アプリには
+// 入らない。見本は e2e/samples/samples.spec.ts が page.addStyleTag で差し込んで撮る）。色の値を替える案は作らない（言葉の版の問いは
+// 並べ方・置き場・形の問いなので）。形の案が地に使う色は、字の読みやすさの決まり（5つの地で 4.5:1）を確かめてある地の変数（GROUNDS）
+// だけ、字の色は確かめてある字の変数（TEXTS）だけ、線の色は今の画面が枠に使う変数（FRAME_LINES）だけにする（scripts/sample-variants.test.mjs
+// が確かめる）。
+// 今の src/styles.css がその決まりを満たす事も、書き出す前に確かめる（checkTheme。src/styles.test.ts と同じ決まり。満たさなければ止める）。
+// 探す所は testid（src/features/top/testIds.ts と部品の data-testid）とその data-* の印を主にし、要る所だけ部品の CSS のクラスを使う
+// （使うクラスが今の画面の CSS にあることは scripts/sample-variants.test.mjs で確かめる）。案の CSS が読む見本だけの印（data-sample-*）は、
+// 撮る前に e2e/samples/shots.ts の切り抜きの prepare が付ける（SAMPLE_ATTRS）。
+// 絵を作らない案（データの形・部品の作りを替える案。docs/WORDS-LOOKS.md の選ぶ物に「絵なし」と書いた物）は、ここに無い（文だけ）。
+// 段階2の問い（強調の色・用語の印・重大印・訂正・同期の表示）の案と、その答えの控え（ANSWERS・ASKED_TOKENS・ASKED_SHAPE_CSS。答えは
+// すべて今のまま A で、控えの値は空だった）は外した: 段階2の画面（強調の .emph・重大印のカード・続報の鎖など）が言葉の版で無くなり、
+// その案はもう撮れないため（段階2の問いと答えの記録は docs/STAGE2-LOOKS.md と git の履歴にある）。答えた問いの絵を見比べた時と同じに
+// 撮り直す作り（ANSWERS・ASKED_SHAPE_CSS・askedCss）は、言葉の版の問いの答えが来た時のために残す（今は空）
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromaOf, contrast, hexToOklch, lightness } from './lib/color.mjs'
+import { chromaOf, contrast } from './lib/color.mjs'
 
 const repoDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const STYLES_FILE = path.join(repoDir, 'src', 'styles.css')
@@ -41,12 +35,6 @@ export const THEMES = ['white', 'dark', 'deep-dark']
 export const THEME_NAMES = { white: 'ホワイト', dark: 'ダーク', 'deep-dark': 'ディープダーク' }
 /** その外観の色を書く規則（src/styles.css。ホワイトは :root、ほかは :root[data-theme=…]） */
 const SELECTORS = { white: ':root', dark: ":root[data-theme='dark']", 'deep-dark': ":root[data-theme='deep-dark']" }
-/** 見本に差し込む時のセレクタ（ホワイトも data-theme='white' が入るので、:root より強くして今の値に勝たせる） */
-export const SAMPLE_SELECTORS = {
-  white: ":root[data-theme='white']",
-  dark: ":root[data-theme='dark']",
-  'deep-dark': ":root[data-theme='deep-dark']",
-}
 
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '')
 
@@ -116,7 +104,7 @@ export function hexOf(vars, name) {
   return typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v) ? v : null
 }
 
-/** 案の値を重ねた外観の変数 */
+/** 値を重ねた外観の変数 */
 export function withTokens(vars, tokens = {}) {
   const map = new Map(vars)
   for (const [k, v] of Object.entries(tokens)) map.set(k, v)
@@ -125,8 +113,11 @@ export function withTokens(vars, tokens = {}) {
 
 // ---------- 確かめ（src/styles.test.ts と同じ決まり） ----------
 
-/** 字の色（5つの地の上で 4.5:1 以上。本文の強調と既読の見出しも同じ。条件で地を減らさない） */
-const TEXTS = ['--text', '--text-muted', '--text-faint', '--accent', '--emphasis', '--read-text']
+/**
+ * 字の色（5つの地の上で 4.5:1 以上。既読の見出しも同じ。条件で地を減らさない）。段階2の本文の強調（--emphasis）は、言葉の版で使う規則が
+ * 無いので見ない（src/styles.css と src/styles.test.ts には段階2の値が残っている。消すかは画面の係が決める）
+ */
+export const TEXTS = ['--text', '--text-muted', '--text-faint', '--accent', '--read-text']
 /** 字を置く5つの地（一覧の地・シートとパネルの地・--surface-2・訂正の箱の地・選んでいる所の地。設計: 段階2の 3.2） */
 export const GROUNDS = ['--bg', '--surface', '--surface-2', '--surface-3', '--accent-soft']
 /** 主なボタン・ログインの画面・選んだ文字・お知らせ・注意の字（4.5:1 以上） */
@@ -143,9 +134,14 @@ const PAIRS_45 = [
   ['--danger', '--danger-soft'],
   ['--text', '--surface'],
 ]
-/** 用語の印の点線・重大印の線（一覧とシートの地の上で 3:1 以上） */
-const LINES = ['--term-line', '--major-line']
-/** 差し色とログインの画面の色（OKLab の彩度 0.015 未満のグレー。--emphasis は入れない） */
+/** 線（本文の中の言葉の印の点線と、段階2の重大印の線。一覧とシートの地の上で 3:1 以上。src/styles.test.ts と同じ） */
+export const LINES = ['--term-line', '--major-line']
+/**
+ * 形の案が枠・区切りに使ってよい線の変数（今の画面が枠に使う物。字や印の意味を線だけに持たせないので 3:1 は求めない。言葉の印の点線は
+ * LINES で確かめてある --term-line のまま）
+ */
+export const FRAME_LINES = ['--border-strong', '--border', '--rule']
+/** 差し色とログインの画面の色（OKLab の彩度 0.015 未満のグレー） */
 const GRAY_TOKENS = [
   '--accent',
   '--accent-strong',
@@ -161,9 +157,6 @@ const GRAY_TOKENS = [
   '--on-cover',
   '--cover-border',
 ]
-/** 強調の色相の幅（OKLCH の度。起動アニメーションと同じオレンジ）と、灰色でない彩度の下限 */
-export const EMPHASIS_HUE = [55, 65]
-export const EMPHASIS_MIN_CHROMA = 0.08
 
 const fmt = (n, d = 2) => n.toFixed(d)
 
@@ -192,245 +185,343 @@ export function checkTheme(theme, vars) {
     const c = chromaOf(hex(t))
     if (c >= 0.015) out.push(`${name}: ${t} の彩度が ${fmt(c, 4)}（グレーは 0.015 未満）`)
   }
-  // 本文の強調はオレンジ（起動アニメーションと同じ色相・灰色でない）。ディープダークは本文の字より明るくしない（明るい色を抑える外観）
-  const [, c, h] = hexToOklch(hex('--emphasis'))
-  if (h < EMPHASIS_HUE[0] || h > EMPHASIS_HUE[1])
-    out.push(`${name}: --emphasis の色相が ${fmt(h, 1)}°（${EMPHASIS_HUE[0]}〜${EMPHASIS_HUE[1]}° の外）`)
-  if (c <= EMPHASIS_MIN_CHROMA) out.push(`${name}: --emphasis の彩度が ${fmt(c, 3)}（${EMPHASIS_MIN_CHROMA} 以下で灰色に近い）`)
-  if (theme === 'deep-dark' && lightness(hex('--emphasis')) >= lightness(hex('--text')))
-    out.push(`${name}: --emphasis が --text より明るい（ディープダークは本文の字より暗くする）`)
   return out
-}
-
-/** その色が、その外観の5つの地の上でいちばん低い比（見本の案の notes に書く） */
-function lowestRatio(vars, color) {
-  return Math.min(...GROUNDS.map((g) => contrast(color, hexOf(vars, g) ?? '#000000')))
 }
 
 // ---------- 案 ----------
 
-/**
- * ■1 の強調の色の案（設計: 段階2の 3.2 の表。WCAG の比を src/styles.test.ts と同じ式で計算して決めた値）。A（今）は src/styles.css の値。
- * ホワイトは今の #9a5200 が5つの地で 4.5:1 を守るいちばん明るい所なので、明るめ（B）は作らない（WHITE_BRIGHTER_TRIED）
- */
-export const EMPHASIS_OPTIONS = {
-  'emphasis-brighter': { dark: '#f4ad6e', 'deep-dark': '#d08a50' },
-  'emphasis-darker': { white: '#8f4c00', dark: '#e0975a', 'deep-dark': '#b8773f' },
-}
-/** ホワイトで、今の色より一段明るくした時の色（--accent-soft の上で 4.45:1 と落ちる。ホワイトに明るめの案が無い理由） */
-export const WHITE_BRIGHTER_TRIED = '#a15600'
+/** ■6 の B の案が見出しの下に出す短い印（見本だけの言葉。採るなら src/domain/fixedTexts.ts の決まった文にする） */
+export const INTEREST_MARK_TEXT = 'AI の利害の断りがあります（AI の見方の所）'
 
 /**
  * 形の案の CSS（撮る時だけ差し込む）。探す所は testid（data-testid と、その data-* の印）を主にし、要る所だけ部品の CSS のクラス
- * （.emph は src/styles.css、.topic-major は src/features/topic/topic.css、.top-card-corrected は src/features/top/top.css）を使う
+ * （src/features/top/top.css・src/features/topic/topic.css・src/features/editions/editions.css・src/styles.css）を使う
  */
 export const SHAPE_CSS = {
-  // ■2 B: 点線をやめ、語の後ろに小さな「？」（押すと同じ説明の箱）
-  'term-question': `[data-testid='term-mark'] {
-  text-decoration: none !important;
+  // ■1 B: 区切らずに順位の順の1列（区切りの名前を出さない。作り物の版では順位の順と種類の順が同じなので、並びは変わらない）
+  'sections-mixed': `[data-testid='word-section'] .word-section-head {
+  display: none !important;
 }
-[data-testid='term-mark']::after {
-  content: '？';
-  margin-left: 1px;
-  font-size: 0.72em;
-  font-weight: 700;
-  line-height: 0;
-  vertical-align: super;
+.word-section + .word-section {
+  margin-top: 0 !important;
+}
+`,
+  // ■2 B: 「〇〇省の発表から」も出さない（印は「訂正あり」「前にも」だけ。字だけの印が無くなったカードは印の行を出さない）
+  'card-no-notice': `[data-testid='word-card'] [data-sample-notice] {
+  display: none !important;
+}
+[data-testid='word-card'] .word-card-marks:not(:has(> :not([data-sample-notice]))) {
+  display: none !important;
+}
+`,
+  // ■2 C: どのカードにも、拾ったきっかけの短い言葉（「急上昇の語から」「〇〇省の発表から」「定番（…）」）をカードの下に出す
+  'card-trigger': `[data-testid='word-card'] [data-sample-notice] {
+  display: none !important;
+}
+[data-testid='word-card'] .word-card-marks:not(:has(> :not([data-sample-notice]))) {
+  display: none !important;
+}
+[data-testid='word-card'][data-sample-trigger]::after {
+  content: attr(data-sample-trigger);
+  display: block;
+  margin-top: var(--sp-2);
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--text-muted);
 }
 `,
-  // ■2 C: 本文には印を付けない（字はふつうの本文のまま。押す所も説明の箱も無い。下の用語の一覧だけ）
-  'term-none': `[data-testid='term-mark'] {
-  text-decoration: none !important;
-  cursor: text !important;
+  // ■4 B: パネルが出ても一覧は真ん中のまま。パネルは右の端に重ねる（一覧の右の端がパネルの下に隠れる）
+  'layout-overlay': `.top-wide.has-panel {
+  grid-template-columns: minmax(0, 1fr) !important;
 }
-[data-testid='term-note'] {
+.top-wide.has-panel .top-panel-lane {
+  position: fixed !important;
+  top: calc(var(--header-h) + var(--safe-top)) !important;
+  right: 0;
+  width: var(--panel-w);
+  z-index: 5;
+}
+`,
+  // ■4 C: パネルを狭くする（1400px の画面で 616px → 420px。一覧の左右の空きが広がる）
+  'layout-narrow': `.top-wide {
+  --panel-w: clamp(340px, 30vw, 440px) !important;
+}
+`,
+  // ■5 B: 控えめに（欄の印は枠なしの字だけ・AI の知識の文は左の線だけ・AI の見方は左の太い線だけ）
+  'fields-quiet': `[data-testid='word-basis'] {
+  padding: 0 !important;
+  border-color: transparent !important;
+}
+[data-testid='word-now-part'][data-t='ai'] {
+  background: none !important;
+}
+[data-testid='word-field'][data-field='view'] {
+  padding: 0 0 0 var(--sp-4) !important;
+  border: 0 !important;
+  border-left: 4px solid var(--border-strong) !important;
+  border-radius: 0 !important;
+  background: none !important;
+}
+`,
+  // ■5 C: はっきりと（AI の側を濃く・太くする: AI の知識の欄の印は実線の枠と --surface-3 の地、AI の知識の文は枠で囲んで左の線を太く
+  // （地は今と同じ --surface-3）、AI の見方の枠は線を太く地を --surface-3 に）
+  'fields-strong': `[data-testid='word-basis'].is-ai {
+  border-style: solid !important;
+  background: var(--surface-3) !important;
+  color: var(--text) !important;
+}
+[data-testid='word-now-part'][data-t='ai'] {
+  border: 1px solid var(--border-strong) !important;
+  border-left-width: 4px !important;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3) !important;
+}
+[data-testid='word-field'][data-field='view'] {
+  border-width: 2px !important;
+  background: var(--surface-3) !important;
+}
+`,
+  // ■6 B: AI の見方の頭の断りはそのまま、見出しの下にも短い印
+  'interest-mark': `[data-testid='word-detail']:has([data-testid='word-interest']) .word-head::after {
+  content: '${INTEREST_MARK_TEXT}';
+  align-self: flex-start;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+`,
+  // ■6 C: 断りの文を見出しの下へ移す（AI の見方の頭には出さない。AI の見方の無い言葉も見出しの下）
+  'interest-move': `[data-testid='word-detail'] .word-interests {
+  display: none !important;
+}
+[data-testid='word-detail'] .word-head[data-sample-interest]::after {
+  content: attr(data-sample-interest);
+  white-space: pre-line;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+}
+`,
+  // ■7 B: 行き先で印を分ける（詳細へ進む印は実線、言葉の箱を開く印は今の点線）
+  'mark-by-dest': `[data-testid='term-mark'][data-dest='word'] {
+  text-decoration-style: solid !important;
+}
+`,
+  // ■7 C: 詳細の中の言葉の箱から探すリンクと注を外す（一行の説明・決まった文・［知ってる］だけ）。トップの「また話題に」の箱（同じ部品）
+  // には効かせない（その箱の中身は ■3 で決める）
+  'note-no-search': `[data-testid='word-detail'] [data-testid='term-note'] .term-note-search,
+[data-testid='word-detail'] [data-testid='term-note'] .term-note-small {
   display: none !important;
 }
 `,
-  // ■3 B: 「重大」の札だけ（カードの左の太い線を消し、ほかのカードと同じ左の端にそろえる）
-  'major-badge': `[data-testid='top-card'][data-major='true'] {
-  border-left: 0 !important;
-  padding-left: 0 !important;
+  // ■9 B: 探すを記事への道しるべの前に（拾ったきっかけ → 探す → 記事への道しるべ → 説明の裏付け）
+  'origins-search-first': `.word-origins > .word-origin:has([data-testid='word-trigger']) {
+  order: -2;
+}
+.word-origins > .word-origin:has([data-testid='word-search']) {
+  order: -1;
 }
 `,
-  // ■3 C: 札に加えて、重大の話題の見出しを少し大きく（カードと詳細。カードの左の線は消す）
-  'major-bigger': `[data-testid='top-card'][data-major='true'] {
-  border-left: 0 !important;
-  padding-left: 0 !important;
-}
-[data-testid='top-card'][data-major='true'] h3 {
-  font-size: calc(var(--read-head) + 3px) !important;
-}
-[data-testid='topic-detail']:has(.topic-major) h3 {
-  font-size: calc(var(--read-title) + 3px) !important;
+  // ■9 C: 説明の裏付けを先に（説明の裏付け → 拾ったきっかけ → 記事への道しるべ → 探す）
+  'origins-backing-first': `.word-origins > .word-origin:last-child {
+  order: -1;
 }
 `,
-  // ■4 B: 「訂正あり」に加えて、訂正のある話題は強調を外す（オレンジの太字をふつうの字に。カードと詳細）
-  'correction-plain': `[data-testid='top-card'][data-correction='true'] .emph,
-[data-testid='topic-detail']:has([data-testid='topic-correction']) .emph {
-  color: inherit !important;
-  font-weight: inherit !important;
+  // ■10 B: 見出しの横の時点を、見出しの下の行に分ける
+  'asof-own-line': `[data-testid='word-asof'] {
+  flex-basis: 100%;
+  order: 1;
 }
 `,
-  // ■4 C: カードに「訂正あり」を出さない（詳細の上の「訂正: …」だけ）
-  'correction-detail-only': `.top-card-corrected {
+  // ■10 C: つながる言葉の行の後ろには時点を出さない（見出しの横だけ）
+  'asof-no-related': `.word-related-asof {
   display: none !important;
 }
 `,
-  // ■12 B: 字だけ（アイコンを出さない。スマホは段階1の短い字。字は撮る時に data-sample-short へ入れる）。スマホの字は段階1と同じ 12px で、
-  // 入らない時は「…」で省く（段階1の src/ui/layout.css の .sync-indicator と同じ。S のアイコンのボタンは縮まず、字はヘッダーの大きさを
-  // 受け継ぐので、そのままだと「無料枠を使い切りました」が歯車に重なって画面の外へ出ていた。見本の見直しで分かった）
-  'sync-text': `[data-testid='sync-indicator'] svg {
+  // ■11 B: つながる言葉の行には［知ってる］を置かない（行の直の子の［知ってる］・知ってるの印・押した後の印だけを隠す。見出しの
+  // ［知ってる］と、行の下や本文の印から開いた言葉の箱の［知ってる］は ■7 の形のまま残す）
+  'known-head-only': `[data-testid='word-related'] > [data-testid='term-known'],
+[data-testid='word-related'] > .term-known-mark,
+[data-testid='word-related'] > .term-known-done {
   display: none !important;
 }
-[data-testid='sync-indicator'][data-sample-short] {
-  flex: 0 1 auto !important;
-  min-width: 0 !important;
-  padding: 0 4px !important;
-  font-size: 12px !important;
+`,
+  // ■13 B: ことばだけの行（一言で を出さない）
+  'catch-up-words-only': `[data-testid='catch-up-row'] .catch-up-text {
+  display: none !important;
 }
-[data-testid='sync-indicator'][data-sample-short]::after {
-  content: attr(data-sample-short);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+`,
+  // ■13 C: 版の小見出しを出さず、新しい版から1列に（版の間の空きと、2つ目からの版の頭の線も消し、行の線を1本ずつにする）
+  'catch-up-one-list': `[data-testid='catch-up-edition'] .catch-up-edition-head {
+  display: none !important;
+}
+.catch-up-list {
+  gap: 0 !important;
+}
+[data-testid='catch-up-edition'] + [data-testid='catch-up-edition'] .catch-up-rows {
+  border-top: 0 !important;
+}
+`,
+  // ■14 B: 版の一覧の行に語を出さない（版の名前だけ。段階2の形）
+  'editions-names-only': `[data-testid='editions-row'] .editions-row-words {
+  display: none !important;
+}
+`,
+  // ■15 B: コネクタの説明のページの行を、連携の状態の下へ（「Claude ができること」の前。連携の状態の後の行を、その後ろに送る）
+  'claude-doc-after-pairing': `[data-testid='claude-connector-doc'] {
+  order: 1;
+}
+[data-testid='claude-pairing'] ~ :not([data-testid='claude-connector-doc']) {
+  order: 2;
 }
 `,
 }
 
 /**
- * 作者に聞く問いのうち、案を撮って見比べる物（見本のページの並び。now は今の src/styles.css のまま）。問いの文は docs/STAGE2-LOOKS.md。
- * 絵の無い案（■4 の D・■12 の C）と、「今の決め方」の絵だけの問い（■5〜■11・■13・■14）はここに無い
+ * 作者に聞く問いのうち、案を撮って見比べる物（見本のページの並び。now は今の画面のまま）。番号と題は docs/WORDS-LOOKS.md の ■ と同じ。
+ * 絵の無い問い（■3・■8・■12）と、絵の無い案（選ぶ物に「絵なし」と書いた物）はここに無い。appearances は切り抜きを撮る外観（色の
+ * 見え方が外観で違う所だけ3つ。並べ方・置き場の問いはホワイトだけ。画面の一覧の絵は、どれも3つの外観で撮る）
  */
 export const QUESTIONS = {
   1: {
-    title: '強調の色',
-    appearances: THEMES,
+    title: 'トップの区切り',
+    appearances: ['white'],
     options: [
-      { letter: 'A', id: 'now', label: '今' },
-      { letter: 'B', id: 'emphasis-brighter', label: '明るめ（ダーク・ディープダークだけ）' },
-      { letter: 'C', id: 'emphasis-darker', label: '暗め' },
+      { letter: 'A', id: 'now', label: '種類ごとに分ける' },
+      { letter: 'B', id: 'sections-mixed', label: '区切らずに順位の順' },
     ],
   },
   2: {
-    title: '本文の中の用語の印',
-    appearances: THEMES,
+    title: 'カードの印',
+    appearances: ['white'],
     options: [
-      { letter: 'A', id: 'now', label: '語の下に点線' },
-      { letter: 'B', id: 'term-question', label: '語の後ろに小さな「？」' },
-      { letter: 'C', id: 'term-none', label: '本文には付けない' },
-    ],
-  },
-  3: {
-    title: '重大印の見た目',
-    appearances: THEMES,
-    options: [
-      { letter: 'A', id: 'now', label: '「重大」の札＋カードの左の太い線' },
-      { letter: 'B', id: 'major-badge', label: '「重大」の札だけ' },
-      { letter: 'C', id: 'major-bigger', label: '札に加えて見出しを少し大きく' },
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'card-no-notice', label: '「〇〇省の発表から」も出さない' },
+      { letter: 'C', id: 'card-trigger', label: 'どのカードにも、拾ったきっかけの短い言葉' },
     ],
   },
   4: {
-    title: '訂正の出し方',
-    appearances: THEMES,
-    options: [
-      { letter: 'A', id: 'now', label: 'カードに「訂正あり」を出す' },
-      { letter: 'B', id: 'correction-plain', label: 'A に加えて、訂正のある話題は強調を外す' },
-      { letter: 'C', id: 'correction-detail-only', label: 'カードには出さない（詳細の上だけ）' },
-    ],
-  },
-  12: {
-    title: 'ヘッダーの同期の表示',
-    // 色の段はグレーと注意の色だけで、外観ごとの見比べは要らない（設計: 段階2の 5.2）
+    title: 'PC の並べ方',
     appearances: ['white'],
     options: [
-      { letter: 'A', id: 'now', label: '雲のアイコンと字（スマホはアイコンと小窓）' },
-      { letter: 'B', id: 'sync-text', label: '字だけ（スマホは短い字）' },
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'layout-overlay', label: '一覧は真ん中のまま、パネルを重ねる' },
+      { letter: 'C', id: 'layout-narrow', label: 'パネルを狭く' },
+    ],
+  },
+  5: {
+    title: '事実の欄と AI の欄の見分け方',
+    appearances: THEMES,
+    options: [
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'fields-quiet', label: '控えめに' },
+      { letter: 'C', id: 'fields-strong', label: 'はっきりと' },
+    ],
+  },
+  6: {
+    title: '利害の断りの位置',
+    appearances: ['white'],
+    options: [
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'interest-mark', label: '見出しの下にも短い印' },
+      { letter: 'C', id: 'interest-move', label: '断りを見出しの下へ移す' },
+    ],
+  },
+  7: {
+    title: '本文の中の言葉の印と、言葉の箱',
+    appearances: THEMES,
+    options: [
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'mark-by-dest', label: '行き先で印を分ける' },
+      { letter: 'C', id: 'note-no-search', label: '箱から探すリンクを外す' },
+    ],
+  },
+  9: {
+    title: '出どころの並びと言葉',
+    appearances: ['white'],
+    options: [
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'origins-search-first', label: '探すを記事への道しるべの前に' },
+      { letter: 'C', id: 'origins-backing-first', label: '説明の裏付けを先に' },
+    ],
+  },
+  10: {
+    title: '説明の時点の置き場',
+    appearances: ['white'],
+    options: [
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'asof-own-line', label: '見出しの下の行に分ける' },
+      { letter: 'C', id: 'asof-no-related', label: 'つながる言葉の行には出さない' },
+    ],
+  },
+  11: {
+    title: '「知ってる」の意味と置き場',
+    appearances: ['white'],
+    options: [
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'known-head-only', label: 'つながる言葉の行には置かない' },
+    ],
+  },
+  13: {
+    title: '追いつき',
+    appearances: ['white'],
+    options: [
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'catch-up-words-only', label: 'ことばだけの行' },
+      { letter: 'C', id: 'catch-up-one-list', label: '版の小見出しを出さない' },
+    ],
+  },
+  14: {
+    title: '版の一覧の行',
+    appearances: ['white'],
+    options: [
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'editions-names-only', label: '語を出さない' },
+    ],
+  },
+  15: {
+    title: 'Claude との連携の「コネクタの説明のページ」の行',
+    appearances: ['white'],
+    options: [
+      { letter: 'A', id: 'now', label: '今' },
+      { letter: 'B', id: 'claude-doc-after-pairing', label: '連携の状態の下へ' },
     ],
   },
 }
 
-// ---------- 作者の答え（まだ無い。docs/STAGE2-LOOKS.md の「作者の答え」・仕様書 17.1） ----------
+// ---------- 作者の答え（まだ無い。docs/WORDS-LOOKS.md の「作者の答え」） ----------
 
-/** 答えた問い → 選んだ案の id（例 { 1: 'emphasis-darker@white' }）。答えが来たら足す */
+/** 答えた問い → 選んだ案の id（例 { 5: 'fields-quiet' }）。答えが来たら足す */
 export const ANSWERS = {}
 /**
- * 答える前の色の値（{ 外観: { トークン: 値 } }）。答えで src/styles.css の値を替えた時に、替える前の値をここに残す（答えた問いの切り抜きは、
- * これを敷いてから案を重ねる。敷かないと、「今」の絵が選んだ案と同じ絵になる）
+ * 答える前の形（形の案を選んで部品の CSS を替えた時に、替える前の形に戻す CSS をここに残す。答えた問いの切り抜きは、これを敷いてから
+ * 案を重ねる。敷かないと、「今」の絵が選んだ案と同じ絵になる）
  */
-export const ASKED_TOKENS = { white: {}, dark: {}, 'deep-dark': {} }
-/** 答える前の形（形の案を選んで部品の CSS を替えた時に、替える前の形に戻す CSS をここに残す） */
 export const ASKED_SHAPE_CSS = ''
 
-/** 案のトークンを、見本に差し込む CSS にする（外観ごとに :root[data-theme=…]） */
-export function tokensCss(tokens) {
-  return THEMES.filter((t) => tokens[t] && Object.keys(tokens[t]).length)
-    .map(
-      (t) =>
-        `${SAMPLE_SELECTORS[t]} {\n${Object.entries(tokens[t])
-          .map(([k, v]) => `  ${k}: ${v};\n`)
-          .join('')}}\n`,
-    )
-    .join('')
-}
-
-/** 答えた問いの切り抜きを撮る時に、先に差し込む CSS（答える前の値と形） */
+/** 答えた問いの切り抜きを撮る時に、先に差し込む CSS（答える前の形） */
 export function askedCss() {
-  return `${tokensCss(ASKED_TOKENS)}${ASKED_SHAPE_CSS}`
+  return ASKED_SHAPE_CSS
 }
 
-/** その問いの案を作って確かめる時の土台（答えた問いは答える前の値、まだ答えの無い問いは今の値） */
-export function askedFor(question, themes) {
-  if (!(question in ANSWERS)) return themes
-  return Object.fromEntries(THEMES.map((t) => [t, withTokens(themes[t], ASKED_TOKENS[t])]))
-}
-
-/**
- * すべての案を作り、確かめる。css = src/styles.css の中身。戻り値は e2e/samples/variants.json の中身。
- * 色の案が決まりを満たさない時は投げる（書き出さない）
- */
+/** すべての案を作り、確かめる。css = src/styles.css の中身。戻り値は e2e/samples/variants.json の中身。今の色が決まりを満たさない時は投げる */
 export function buildVariants(css) {
   const themes = readThemes(css)
   for (const theme of THEMES) {
     const problems = checkTheme(theme, themes[theme])
     if (problems.length) throw new Error(`今の src/styles.css が決まりを満たしていません:\n${problems.join('\n')}`)
-    const before = checkTheme(theme, withTokens(themes[theme], ASKED_TOKENS[theme]))
-    if (before.length) throw new Error(`答える前の値（ASKED_TOKENS）が決まりを満たしていません:\n${before.join('\n')}`)
   }
   const options = {}
   for (const [number, q] of Object.entries(QUESTIONS)) {
     const question = Number(number)
-    const base = askedFor(question, themes)
     for (const opt of q.options) {
       if (opt.id === 'now') continue
-      const colors = EMPHASIS_OPTIONS[opt.id]
-      if (colors) {
-        const tokens = Object.fromEntries(THEMES.filter((t) => colors[t]).map((t) => [t, { '--emphasis': colors[t] }]))
-        const notes = []
-        for (const theme of THEMES) {
-          const vars = withTokens(base[theme], tokens[theme])
-          const problems = checkTheme(theme, vars)
-          if (problems.length) throw new Error(`案 ${opt.id} が決まりを満たしていません:\n${problems.join('\n')}`)
-          if (tokens[theme])
-            notes.push(
-              `${THEME_NAMES[theme]} ${colors[theme]}（5つの地でいちばん低い比 ${fmt(lowestRatio(vars, colors[theme]))}:1・明るさ ${fmt(lightness(colors[theme]), 3)}）`,
-            )
-        }
-        options[opt.id] = {
-          question,
-          letter: opt.letter,
-          label: opt.label,
-          appearances: q.appearances.filter((t) => tokens[t]),
-          tokens,
-          css: tokensCss(tokens),
-          notes,
-        }
-        continue
-      }
       const shape = SHAPE_CSS[opt.id]
       if (!shape) throw new Error(`案 ${opt.id} の作り方がありません`)
+      if (options[opt.id]) throw new Error(`案 ${opt.id} が2つの問いにあります`)
       options[opt.id] = {
         question,
         letter: opt.letter,
@@ -444,12 +535,12 @@ export function buildVariants(css) {
   }
   return {
     generatedBy: 'scripts/sample-variants.mjs',
-    note: '段階2の見本の案（docs/SPEC.md の 9.・10.・12.。設計: 段階2の 5.1）。手で直さず、node scripts/sample-variants.mjs で作り直す',
+    note: '言葉の版の見本の案（docs/WORDS-LOOKS.md。作り直しの設計の 3.8）。手で直さず、node scripts/sample-variants.mjs で作り直す',
     themes: THEMES,
     questions: QUESTIONS,
     options,
-    // 答えた問いの切り抜きの下に敷く、答える前の値と形（askedCss。まだ答えが無いので空）
-    asked: { questions: Object.keys(ANSWERS).map(Number), tokens: ASKED_TOKENS, css: askedCss() },
+    // 答えた問いの切り抜きの下に敷く、答える前の形（askedCss。まだ答えが無いので空）
+    asked: { questions: Object.keys(ANSWERS).map(Number), tokens: {}, css: askedCss() },
   }
 }
 
@@ -472,102 +563,45 @@ export function sameVariants(text, json) {
 
 // ---------- 選んだ案を書く形にする（答えが来た時） ----------
 
-/** --pick の文字（'emphasis-darker@white,major-badge'）を [{ id, themes }] にする（知らない案・外観は投げる） */
-function parsePick(variants, pick) {
-  return String(pick ?? '')
+/** --pick の文字（'sections-mixed,fields-quiet'）を案の id の並びにする（知らない案・同じ問いの案を2つ選ぶのは投げる） */
+export function parsePick(variants, pick) {
+  const ids = String(pick ?? '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
-    .map((part) => {
-      const [id, only] = part.split('@')
-      const opt = variants.options[id]
-      if (!opt) throw new Error(`知らない案: ${id}（${Object.keys(variants.options).join('・')}）`)
-      const themes = only ? only.split('+') : opt.appearances
-      for (const t of themes) {
-        if (!THEMES.includes(t)) throw new Error(`知らない外観: ${t}`)
-        // 外観を名指ししたのに、その案がその外観を変えない時（■1 の B のホワイトなど）は、黙って何もしないで済ませない
-        if (!opt.appearances.includes(t))
-          throw new Error(
-            `案 ${id} は${THEME_NAMES[t]}を変えません（${opt.appearances.map((a) => THEME_NAMES[a]).join('・')}だけ）`,
-          )
-      }
-      return { id, themes }
-    })
-}
-
-/**
- * 選んだ案の色の値: { theme: { token: value } }（同じ外観の同じトークンを2つの案が書き換える時は投げる）。形の案は値を持たない
- */
-export function pickTokens(variants, pick) {
-  const out = Object.fromEntries(THEMES.map((t) => [t, {}]))
-  const from = Object.fromEntries(THEMES.map((t) => [t, {}]))
-  for (const { id, themes } of parsePick(variants, pick)) {
-    const opt = variants.options[id]
-    for (const t of themes) {
-      for (const [k, v] of Object.entries(opt.tokens[t] ?? {})) {
-        if (from[t][k] && from[t][k] !== id)
-          throw new Error(`${THEME_NAMES[t]}の ${k} を ${from[t][k]} と ${id} の両方が書き換えます`)
-        out[t][k] = v
-        from[t][k] = id
-      }
-    }
-  }
-  // 同じ問いの形の案を2つ選んだ時も止める（どちらの形にするか分からない）
-  const shapes = parsePick(variants, pick).filter(({ id }) => !Object.keys(variants.options[id].tokens).length)
   const byQuestion = new Map()
-  for (const { id } of shapes) {
-    const q = variants.options[id].question
-    if (byQuestion.has(q) && byQuestion.get(q) !== id)
-      throw new Error(`■${q} の形の案を2つ選んでいます（${byQuestion.get(q)}・${id}）`)
-    byQuestion.set(q, id)
+  for (const id of ids) {
+    const opt = variants.options[id]
+    if (!opt) throw new Error(`知らない案: ${id}（${Object.keys(variants.options).join('・')}）`)
+    const other = byQuestion.get(opt.question)
+    if (other && other !== id && !COMBINABLE.has(opt.question))
+      throw new Error(`■${opt.question} の案を2つ選んでいます（${other}・${id}）`)
+    byQuestion.set(opt.question, id)
   }
-  return out
+  return ids
 }
 
-/** 選んだ案をまとめて今の src/styles.css に重ね、外観ごとに決まり（checkTheme）を確かめる。戻り値は満たさない所の文（空なら通った） */
-export function checkPick(variants, pick, css) {
-  const tokens = pickTokens(variants, pick)
-  const themes = readThemes(css)
-  return THEMES.flatMap((t) => checkTheme(t, withTokens(themes[t], tokens[t])))
-}
+/** 案を2つ一緒に選べる問い（B と C が別の所を替える問い。docs/WORDS-LOOKS.md の選ぶ物に「一緒に選べます」と書いた物） */
+export const COMBINABLE = new Set([7])
 
-/** 選んだ案を src/styles.css に書く形（外観ごとの規則の中の行）にする。形の案は、見本で差し込んだ CSS を、部品の CSS を直す手がかりとして出す */
+/** 選んだ案の、差し込んだ CSS を、部品の CSS を直す手がかりとして出す */
 export function emitCss(variants, pick) {
-  const tokens = pickTokens(variants, pick)
-  const lines = []
-  for (const t of THEMES) {
-    const entries = Object.entries(tokens[t])
-    if (!entries.length) continue
-    lines.push(`/* ${THEME_NAMES[t]}（${SELECTORS[t]}） */`)
-    for (const [k, v] of entries) lines.push(`  ${k}: ${v};`)
-  }
-  for (const { id } of parsePick(variants, pick)) {
-    const opt = variants.options[id]
-    if (Object.keys(opt.tokens).length) continue
-    lines.push(
-      `/* ■${opt.question} ${opt.letter}（${id}）: 形の案。部品の CSS をこの形に直す（下は見本で差し込んだ CSS） */`,
-      opt.css.trimEnd(),
-    )
-  }
-  return `${lines.join('\n')}\n`
+  return `${parsePick(variants, pick)
+    .map((id) => {
+      const opt = variants.options[id]
+      return `/* ■${opt.question} ${opt.letter}（${id}）: ${opt.label}。部品の CSS をこの形に直す（下は見本で差し込んだ CSS） */\n${opt.css.trimEnd()}`
+    })
+    .join('\n')}\n`
 }
 
-/** 選んだ案を仕様書の表の行（トークン | ホワイト | ダーク | ディープダーク）の形にする。今の値のままの所は src/styles.css の値 */
-export function emitSpec(variants, pick, css) {
-  const tokens = pickTokens(variants, pick)
-  const themes = readThemes(css)
-  const value = (t, k) => tokens[t][k] ?? themes[t].get(k)
-  const changed = [...new Set(THEMES.flatMap((t) => Object.keys(tokens[t])))]
-  const lines = []
-  if (changed.length) {
-    lines.push('| トークン | ホワイト | ダーク | ディープダーク |', '|---|---|---|---|')
-    for (const k of changed) lines.push(`| \`${k}\` | ${THEMES.map((t) => `\`${value(t, k)}\``).join(' | ')} |`)
-  }
-  for (const { id } of parsePick(variants, pick)) {
-    const opt = variants.options[id]
-    if (!Object.keys(opt.tokens).length) lines.push(`- ■${opt.question} ${opt.letter}: ${opt.label}（形の案。${id}）`)
-  }
-  return `${lines.join('\n')}\n`
+/** 選んだ案を仕様書の行の形にする */
+export function emitSpec(variants, pick) {
+  return `${parsePick(variants, pick)
+    .map((id) => {
+      const opt = variants.options[id]
+      return `- ■${opt.question} ${opt.letter}: ${opt.label}（形の案。${id}）`
+    })
+    .join('\n')}\n`
 }
 
 // ---------- 動かした時 ----------
@@ -583,10 +617,8 @@ function main() {
   if (emit !== null) {
     const variants = JSON.parse(variantsJson(css))
     const pick = flag('--pick') ?? ''
-    const problems = checkPick(variants, pick, css)
-    if (problems.length) throw new Error(`選んだ案を合わせると決まりを満たしません:\n${problems.join('\n')}`)
     if (emit === 'css') process.stdout.write(emitCss(variants, pick))
-    else if (emit === 'spec') process.stdout.write(emitSpec(variants, pick, css))
+    else if (emit === 'spec') process.stdout.write(emitSpec(variants, pick))
     else throw new Error(`--emit は css・spec のどちらかです（${emit}）`)
     return
   }
@@ -595,17 +627,16 @@ function main() {
   if (args.includes('--check')) {
     const now = fs.existsSync(VARIANTS_FILE) ? fs.readFileSync(VARIANTS_FILE, 'utf8') : null
     if (!sameVariants(now, json)) {
-      console.error(`${rel} が src/styles.css と合っていません。node scripts/sample-variants.mjs で作り直してください`)
+      console.error(`${rel} が作り直した物と合っていません。node scripts/sample-variants.mjs で作り直してください`)
       process.exit(1)
     }
-    console.log(`${rel} は src/styles.css と合っています`)
+    console.log(`${rel} は作り直した物と合っています`)
     return
   }
   fs.mkdirSync(path.dirname(VARIANTS_FILE), { recursive: true })
   fs.writeFileSync(VARIANTS_FILE, json)
   const variants = JSON.parse(json)
   console.log(`${rel} に ${Object.keys(variants.options).length} の案を書き出しました`)
-  for (const [id, o] of Object.entries(variants.options)) for (const n of o.notes) console.log(`  ${id}: ${n}`)
 }
 
 const isMain = (() => {

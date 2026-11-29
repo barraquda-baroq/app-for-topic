@@ -9,7 +9,8 @@
 // 4.2 の塊 6・8. の 3）。作り物の版の中身はすべて作り物。
 // 言葉の版（作り直しの設計の 3.2。W3a）で、L の国内｜世界の2列と S・M の切り替えの列を1列の一覧に替えた。L は一覧が真ん中（最大 720px）で、
 // 詳細は右のパネル（画面の右の端まで・一覧と重ならない・横にはみ出さない）。詳細は上限いっぱいの言葉と、一覧に無い社の長い URL を文で出す
-// 言葉（作り物の版の extras の longWord・newerValues）で見る
+// 言葉（作り物の版の extras の longWord・newerValues）で見る。トップのカードの頭と版の一覧の行の語の並びの頭には、上限いっぱい（40字）の
+// 見出しの語を出す（extras の longWordTop。版の一覧の行の語の並びは山形の左に収まる。W3d で足した）
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { makeFakeMonth } from '../src/test/fixtures/fakeEditions'
 import { cardOf, collectDiagnosticsOnFailure, openTop, tapSize } from './helpers'
@@ -186,22 +187,46 @@ async function sweepScreens(page: Page, width: number, height: number, touch: bo
   const label = `${width}px`
   await page.setViewportSize({ width, height })
   await denyClipboard(page)
-  const { editions } = await openTop(page, '/', { seen: SEEN, editions: { extras: ['longWord', 'newerValues'] } })
+  const { editions } = await openTop(page, '/', {
+    seen: SEEN,
+    editions: { extras: ['longWord', 'newerValues', 'longWordTop'] },
+  })
   if (!editions) throw new Error('作り物の版を入れていません')
   const month = makeFakeMonth(editions)
   const newest = month.editions[month.editions.length - 1]
+  const longTop = newest.topics.find((t) => t.id === month.scenes.extras!.longWordTop)!
   const wide = width >= 900
 
   // トップ（帯・状態の1行・カード・この版の選び方）
   await expect(page.getByTestId('catch-up-band')).toBeVisible()
   await noSideScroll(page, `${label} トップ`)
   await headerFits(page, `${label} トップ`)
+  // 上限いっぱいの見出しの語のカード（順位の頭）は、語の字そのものがカードの中に収まる（箱でなく字の端を測る）
+  await expect(page.locator('[data-testid="top-edition"] [data-testid="word-card"]').first()).toHaveAttribute(
+    'data-word-id',
+    longTop.id,
+  )
+  const card = await cardOf(page, longTop.id).evaluate((e) => {
+    const word = e.querySelector<HTMLElement>('.word-card-word')!
+    const range = document.createRange()
+    range.selectNodeContents(word)
+    return {
+      text: range.getBoundingClientRect().right,
+      scroll: word.scrollWidth,
+      client: word.clientWidth,
+      card: e.getBoundingClientRect().right,
+    }
+  })
+  expect(card.text, `${label} 長い語のカードの字はカードの中`).toBeLessThanOrEqual(card.card + 0.5)
+  expect(card.scroll, `${label} 長い語のカードの字ははみ出さない`).toBeLessThanOrEqual(card.client + 1)
   if (touch) {
     await tapSize(page.getByTestId('edition-label'), `${label} 版の表示`)
     if (width < 600) await tapSize(page.getByTestId('sync-indicator'), `${label} 同期の表示`)
     const band = page.getByTestId('catch-up-band')
     await tapSize(band.getByRole('link', { name: '追いつく' }), `${label} ［追いつく］`)
     await tapSize(band.getByRole('button', { name: '追いつきの知らせを閉じる' }), `${label} 帯の［×］`)
+    // 上限いっぱい（40字）の見出しの語のカード（順位の頭）と、ふつうの長さの語のカード
+    await tapSize(cardOf(page, longTop.id), `${label} 長い語のカード`, false)
     await tapSize(cardOf(page, newest.edition.order[1]), `${label} カード`, false)
     await tapSize(page.getByTestId('again-row').locator('.again-open').first(), `${label} また話題に の語`, false)
   }
@@ -257,6 +282,28 @@ async function sweepScreens(page: Page, width: number, height: number, touch: bo
   await expect(page.getByTestId('editions-row').first()).toBeVisible()
   await noSideScroll(page, `${label} 版の一覧`)
   await headerFits(page, `${label} 版の一覧`)
+  // 上限いっぱいの見出しの語が語の並びの頭に出る行（いちばん新しい版）も、語の並びは山形の左に収まる
+  const topRow = page.locator(`[data-testid="editions-row"][data-edition-id="${newest.edition.id}"]`)
+  await expect(topRow.locator('.editions-row-words')).toContainText(longTop.word)
+  const fit = await topRow.locator('.editions-row-link').evaluate((e) => {
+    const words = e.querySelector<HTMLElement>('.editions-row-words')!
+    const range = document.createRange()
+    range.selectNodeContents(words)
+    return {
+      words: words.getBoundingClientRect().right,
+      text: range.getBoundingClientRect().right,
+      scroll: words.scrollWidth,
+      client: words.clientWidth,
+      go: e.querySelector('.editions-row-go')!.getBoundingClientRect().left,
+      link: e.getBoundingClientRect().right,
+      width: document.documentElement.clientWidth,
+    }
+  })
+  expect(fit.words, `${label} 版の一覧の長い語の並びは山形の左`).toBeLessThanOrEqual(fit.go + 0.5)
+  // 箱だけでなく字そのもの（Range の右の端）も山形の左。字が箱からはみ出していない（scrollWidth）
+  expect(fit.text, `${label} 版の一覧の長い語の並びの字は山形の左`).toBeLessThanOrEqual(fit.go + 0.5)
+  expect(fit.scroll, `${label} 版の一覧の長い語の並びの字ははみ出さない`).toBeLessThanOrEqual(fit.client + 1)
+  expect(fit.link, `${label} 版の一覧の長い語の行は画面の中`).toBeLessThanOrEqual(fit.width + 0.5)
   if (touch) {
     for (const link of await page.getByTestId('editions-row').getByRole('link').all())
       await tapSize(link, `${label} 版の一覧の行`, false)

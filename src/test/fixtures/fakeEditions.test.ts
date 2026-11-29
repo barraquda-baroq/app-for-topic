@@ -742,13 +742,14 @@ describe('makeFakeMonth の extras（画面の見本と E2E の場面）', () =>
       'longWord',
       'newerValues',
       'connectorRejects',
+      'longWordTop',
     ])
     expect(deepEqual(makeFakeMonth({ ...BASE, extras: [] }), plain)).toBe(true)
     expect(plain.scenes.extras).toBeUndefined()
     expect(() => makeFakeMonth({ ...BASE, extras: ['nope' as never] })).toThrow(RangeError)
   })
 
-  it('足しても、既定の記録の id・数・中身は同じ（v・order を替えた2つの記録と、足した作れなかった印・言葉4つのほか）', () => {
+  it('足しても、既定の記録の id・数・中身は同じ（v・order を替えた2つの記録と、足した作れなかった印・言葉5つのほか）', () => {
     const a = recordsById(plain)
     const b = recordsById(all)
     const changed = new Set([all.scenes.extras?.newerTopic, all.scenes.extras?.newerEdition])
@@ -758,11 +759,18 @@ describe('makeFakeMonth の extras（画面の見本と E2E の場面）', () =>
     }
     const x = all.scenes.extras!
     expect([...b.keys()].filter((id) => !a.has(id)).sort()).toEqual(
-      [all.editionFails.at(-1)!.id, x.longWord!, x.newerValues!, x.connectorRejects!.noView, x.connectorRejects!.noPaths].sort(),
+      [
+        all.editionFails.at(-1)!.id,
+        x.longWord!,
+        x.newerValues!,
+        x.connectorRejects!.noView,
+        x.connectorRejects!.noPaths,
+        x.longWordTop!,
+      ].sort(),
     )
-    // 控えは既定の言葉と longWord の分だけ（既定の言葉の控えは同じ）
+    // 控えは既定の言葉と longWord・longWordTop の分だけ（既定の言葉の控えは同じ）
     const kept = all.editions.at(-1)!.kept
-    expect(Object.keys(kept).sort()).toEqual([...plain.editions.at(-1)!.edition.order, x.longWord!].sort())
+    expect(Object.keys(kept).sort()).toEqual([...plain.editions.at(-1)!.edition.order, x.longWord!, x.longWordTop!].sort())
     for (const [id, k] of Object.entries(plain.editions.at(-1)!.kept)) expect(kept[id]).toEqual(k)
     expect(all.scenes.corrections).toEqual(plain.scenes.corrections)
     expect(all.scenes.net).toEqual(plain.scenes.net)
@@ -787,18 +795,28 @@ describe('makeFakeMonth の extras（画面の見本と E2E の場面）', () =>
     const newest = all.editions.at(-1)!
     const before = plain.editions.at(-1)!
     expect(all.scenes.extras?.newerTopic).toBe(before.topics[4].id)
-    expect(newest.topics[4]).toEqual({ ...before.topics[4], v: 3 })
+    // longWordTop を頭に足したので、5位の言葉は topics の6つ目
+    const fifth = newest.topics.find((t) => t.id === before.topics[4].id)!
+    expect(newest.topics.indexOf(fifth)).toBe(5)
+    expect(fifth).toEqual({ ...before.topics[4], v: 3 })
     expect(all.scenes.extras?.newerEdition).toBe(before.edition.id)
-    // longWord・newerValues・connectorRejects の言葉も足したので、order の後ろに4つ
+    // longWord・newerValues・connectorRejects の言葉も足したので order の後ろに4つ、longWordTop は頭に1つ
     const x = all.scenes.extras!
     expect(newest.edition).toEqual({
       ...before.edition,
       v: 2,
-      order: [...before.edition.order, x.longWord, x.newerValues, x.connectorRejects?.noView, x.connectorRejects?.noPaths],
+      order: [
+        x.longWordTop,
+        ...before.edition.order,
+        x.longWord,
+        x.newerValues,
+        x.connectorRejects?.noView,
+        x.connectorRejects?.noPaths,
+      ],
     })
-    expect(checkWord(newest.topics[4], opts).errors).toEqual([expect.objectContaining({ path: 'v', code: 'value' })])
+    expect(checkWord(fifth, opts).errors).toEqual([expect.objectContaining({ path: 'v', code: 'value' })])
     expect(checkEdition(newest.edition).errors).toEqual([expect.objectContaining({ path: 'v', code: 'value' })])
-    expect(repairWord(received(newest.topics[4]), opts)).toEqual({ kind: 'newer', id: before.topics[4].id, v: 3 })
+    expect(repairWord(received(fifth), opts)).toEqual({ kind: 'newer', id: before.topics[4].id, v: 3 })
     expect(repairEdition(received(newest.edition))).toEqual({ kind: 'newer', id: before.edition.id, v: 2 })
   })
 
@@ -865,6 +883,70 @@ describe('makeFakeMonth の extras（画面の見本と E2E の場面）', () =>
     expect(r.termEntries).toEqual(c.entries)
     // 見出しの語もつながる言葉も、辞書に無い語として足す
     expect(c.entries.map((e) => e.termId)).toEqual([c.word.termId, ...c.word.related.map((x) => x.termId)])
+  })
+
+  it('longWordTop: いちばん新しい版の order と topics の頭（上の3語）に、見出しの語が上限の境目ちょうどの言葉を1つ足す（ほかの言葉の id・中身・順位は同じ）', () => {
+    const m = makeFakeMonth({ ...BASE, extras: ['longWordTop'] })
+    const newest = m.editions.at(-1)!
+    const before = plain.editions.at(-1)!
+    const id = m.scenes.extras!.longWordTop!
+    expect(newest.edition.order).toEqual([id, ...before.edition.order])
+    expect(newest.topics.slice(1)).toEqual(before.topics)
+    expect(newest.topics.map((t) => t.id)).toEqual(newest.edition.order)
+    const w = newest.topics[0]
+    expect(w.id).toBe(id)
+    expect(w.id).toBe(topicIdOf(w))
+    // 順位の数は足した言葉の後ろの番号（ほかの言葉と重ねない）
+    expect(w.rank).toBe(6)
+    expect(new Set(newest.topics.map((t) => t.rank)).size).toBe(newest.topics.length)
+    const L = RECORD_LIMITS.word
+    const len = (t: string) => countChars(t)
+    // 見出しの語は 40字（版の一覧の行の語の並びの頭に出る）。ほかの欄も longWord と同じく境目ちょうど
+    expect(len(w.word)).toBe(L.word)
+    expect([len(w.reading), len(w.oneLine), len(w.what), len(w.why), len(w.searchQuery)]).toEqual([
+      L.reading,
+      L.oneLine,
+      L.what,
+      L.why,
+      L.searchQuery,
+    ])
+    expect(w.aliases.map(len)).toEqual(Array(L.aliases).fill(L.alias))
+    expect(wordChars(w).view).toBe(L.viewTotal)
+    expect(w.related.map((r) => [len(r.term), len(r.line)])).toEqual(Array(L.related).fill([L.relatedTerm, L.relatedLine]))
+    expect(w.trigger).toMatchObject({ kind: 'trends', term: w.word })
+    expect(checkWord(w, opts).errors).toEqual([])
+    expect(stableStringify(w).length).toBeLessThanOrEqual(RECORD_LIMITS.json.topics)
+    expect(checkEdition(newest.edition).errors).toEqual([])
+    // 版の一覧の行の語（order の順に3つまで）の頭に出る
+    expect(newest.edition.order.slice(0, 3)).toContain(id)
+    // ほかの作り物の語とも、longWord とも重ならない（見出し・別名・つながる言葉・URL）
+    const withLong = makeFakeMonth({ ...BASE, extras: ['longWord', 'longWordTop'] })
+    const both = withLong.editions.at(-1)!
+    const long = both.topics.find((t) => t.id === withLong.scenes.extras!.longWord)!
+    const top = both.topics.find((t) => t.id === withLong.scenes.extras!.longWordTop)!
+    expect(top).toEqual({ ...w, rank: 7, id: top.id })
+    expect(long).toEqual(makeFakeMonth({ ...BASE, extras: ['longWord'] }).editions.at(-1)!.topics[5])
+    const termsOf = (x: WordItem) => [x.termId, ...x.aliases, ...x.related.map((r) => r.termId)]
+    const others = new Set([...allWords(plain).flatMap(termsOf), ...termsOf(long)])
+    expect(termsOf(top).filter((t) => others.has(t))).toEqual([])
+    const urlsOf = (x: WordItem) => [...x.articles.map((a) => a.url), ...x.sources.map((s) => s.url)]
+    expect(urlsOf(top).filter((u) => urlsOf(long).includes(u))).toEqual([])
+    for (const u of urlsOf(top)) expect(u.startsWith(FAKE_URL_PREFIX)).toBe(true)
+    expect(checkEditionNorms(both.edition, both.topics).map((x) => x.message)).not.toContain('同じ語の言葉が2つあります')
+  })
+
+  it('longWordTop: 控えから書く係の入力に戻して組み立てると、同じ記録・同じ辞書に足す語に戻る（頭に足しても、既定の言葉も同じに戻る）', () => {
+    const m = makeFakeMonth({ ...BASE, extras: ['longWordTop'] })
+    const id = m.scenes.extras!.longWordTop!
+    const cases = fakeInputCasesOf(m)
+    expect(cases).toHaveLength(m.editions.length * 5 + 1)
+    for (const c of cases.filter((x) => x.word.editionId === m.editions.at(-1)!.edition.id)) {
+      const r = assembleWord(c.input, c.ctx)
+      expect([c.word.id, r.errors]).toEqual([c.word.id, []])
+      expect(deepEqual(r.word, c.word)).toBe(true)
+      expect(r.termEntries).toEqual(c.entries)
+    }
+    expect(cases.find((x) => x.word.id === id)?.word.rank).toBe(6)
   })
 
   it('newerValues: 知らない決まった値・知らない欄の言葉を足す（checkWord は断り、アプリの repairWord は知らない値を残して出す）', () => {

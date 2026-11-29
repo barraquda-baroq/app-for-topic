@@ -26,7 +26,7 @@
 // 記録の文は文のまま出す（HTML として読まない。4.6）。
 // 言葉から言葉へ（作り直しの設計の 3.4。D35。W3b）: 網（net。src/store/appStore.ts の loadWordView の net）と onOpenWord を渡すと、
 // - 本文（どういうもの？・なぜ大事？・いま世界では・AI の見方の文）の中の言葉に点線の印（src/features/topic/LinkedText.tsx。
-//   src/domain/termMarks.ts の wordTextFields（この画面が描く欄だけに絞る）→ findTermHits(欄, net.terms, 見出しの語) → hitsOf。1つの
+//   src/domain/termMarks.ts の wordTextFields（この画面が描く欄と同じ欄）→ findTermHits(欄, net.terms, 見出しの語) → hitsOf。1つの
 //   詳細で語ごとに最初の1か所・見出しの語そのものには付けない・「知ってる」の語にも付ける・別名でも付く）を付け、つながる言葉の語を
 //   ボタンにし、前の言葉からを出す
 // - 押した時の行き先は net.destinations（src/domain/wordNet.ts の destinationOf）: word = 30日の内にその語を見出しにした言葉の詳細へ
@@ -70,7 +70,7 @@ import { triggerLinkUrl } from '../../domain/guideLinks'
 import { DEFAULT_OUTLETS, isPlainHttpsUrl, type OutletDirectory } from '../../domain/outlets'
 import type { ShownCorrection, ShownSource, ShownWord } from '../../domain/repair'
 import { searchLinks } from '../../domain/searchLinks'
-import { findTermHits, headTermOf, wordTextFields, type MarkField, type TermHit } from '../../domain/termMarks'
+import { findTermHits, headTermOf, wordTextFields, type TermHit } from '../../domain/termMarks'
 import { INTEREST_VALUES } from '../../domain/types'
 import type { NetDestination, NetTerm } from '../../domain/wordNet'
 import { testIds } from '../top/testIds'
@@ -154,17 +154,8 @@ const sourceName = (s: Pick<ShownSource, 'outlet' | 'title'>): string => `${s.ou
 /** 渡されなかった時の空の並び（描き直すたびに新しい並びを作らないように） */
 const NO_HITS: readonly TermHit[] = []
 
-/**
- * 印を付ける欄のうち、この画面が描く欄だけ（wordTextFields から）。AI の見方は、立場がある時は立場・分かれ目・進む先、無い時は note だけを
- * 描くので、描かない欄（立場の無い記録の分かれ目・進む先、立場のある記録の note）を外す（描かない欄の文に、語の最初の1か所を取られて、
- * 見える所の印が消えないように。W3b の点検で直した。開発）
- */
-function drawnTextFields(word: ShownWord): MarkField[] {
-  const stances = (word.view?.stances.length ?? 0) > 0
-  return wordTextFields(word).filter((f) =>
-    stances ? f.key !== 'view.note' : f.key !== 'view.split' && !f.key.startsWith('view.paths.'),
-  )
-}
+/** 詳細を出す入れ物（L の右のパネル・シートと真ん中の小さな画面の Modal） */
+const DETAIL_BOX = '.topic-panel, [role="dialog"]'
 
 /** 開いている言葉の箱（語・置いた所（欄の道か related.{行の番号}）・押したボタン） */
 interface OpenNote {
@@ -198,7 +189,7 @@ export function WordDetail({
   const hitsByKey = useMemo(() => {
     const map = new Map<string, TermHit[]>()
     if (!net) return map
-    for (const h of findTermHits(drawnTextFields(word), net.terms, headTermOf(word)))
+    for (const h of findTermHits(wordTextFields(word), net.terms, headTermOf(word)))
       map.set(h.key, [...(map.get(h.key) ?? []), h])
     return map
   }, [word, net])
@@ -207,10 +198,18 @@ export function WordDetail({
     [net],
   )
 
-  // 中身が出た時に、フォーカスが中身に無ければ見出しへ（シート・パネルが読む間を先に出して［×］などにフォーカスがあった時。
-  // シート・パネルがもう見出しへ移していれば何もしない。設計: 段階2の 2. の「フォーカス」）
+  // 中身が出た時に、フォーカスが中身に無ければ見出しへ（シート・パネルが読む間を先に出して［×］などにフォーカスがあった時・言葉から進んで
+  // 前の中身と一緒にフォーカスが外れた時。シート・パネルがもう見出しへ移していれば何もしない。設計: 段階2の 2. の「フォーカス」）。
+  // ただし、フォーカスがシート・パネルの外（L の一覧のほかのカードなど。パネルは一覧を inert にしない）にある時は、読み手が自分で動かした
+  // 所なので取らない。進んだ先を読む間・描いてからこの effect が動くまでの間に一覧のカードへ移ったのを、見出しへ引き戻すと、そのカードで
+  // 開き直した時に、前のパネルが「フォーカスを失った」と見て最初に開いたカードへ戻し、新しいパネルがそこを開いた所として覚える（閉じた時に
+  // 押したカードへ戻らない。W3d で直した。開発）
   useEffect(() => {
-    if (!rootRef.current?.contains(document.activeElement)) titleRef.current?.focus({ preventScroll: true })
+    const root = rootRef.current
+    const active = document.activeElement
+    if (!root || root.contains(active)) return
+    if (!active || active === document.body || root.closest(DETAIL_BOX)?.contains(active))
+      titleRef.current?.focus({ preventScroll: true })
   }, [])
 
   /** 言葉の箱を閉じる（押したボタンへフォーカスを戻す） */
