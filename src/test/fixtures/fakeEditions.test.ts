@@ -1,63 +1,101 @@
-// 作り物の版（docs/SPEC.md の 16.3 の「作り物の版」）を確かめる: 場面が全部ある・id がコネクタと同じ作り方・同じ種からは同じ物・
-// 中身が作り物だけ（URL は https://example.com/…、社は作り物の一覧、読んだ所は「××ニュース」）・上限の内（コネクタの確かめで断る物が、
-// 断る物を入れた1本と後の版の記録の見本のほかに無い）。作り物の版は、テスト・エミュレーターに入れる道具・段階2の画面の見本で使う。
-// 段階2で足した extras（設計: 段階2の 5.3・4.1）: 既定の出力（id・数）は今と同じ・correctsEmphasis の訂正の対象が強調した語句・どれも送る
-// 直前の確かめを通る（newerTopic・newerEdition で v: 2 にした記録は、v の誤りだけで断られる）。
-// 段階3で足した extras（段階3の設計の 3.4）: noWorld（いちばん新しい版の世界の話題を除く）・creditSources（出典を出典の書き方のある作り物の
-// 社に替える。id・order・場面の id を作り直す）。ほかの版は同じで、送る直前の確かめを通る
+// 作り物の版（docs/SPEC.md の 16.3 の「作り物の版」・作り直しの設計の 9.2 の W1c）を確かめる: 5つの言葉の版で、場面が全部ある・id がコネクタと
+// 同じ作り方・回の id の形（src/domain/ids.test.ts から移した）・同じ種からは同じ物・中身が作り物だけ（URL は https://example.com/…、社は作り物の
+// 一覧、人は記号の名字）・字数が決まりの範囲（WORD_NORMS。本文 1,300〜1,500字）・どの記録も送る直前の確かめ（checkWord・checkEdition・
+// checkEditionNorms・checkTermPack・checkCorrection）で断る物も知らせる物も無い・何日分かの版で見出しの語を2度使わない・30日の網・
+// また話題に・訂正・作れなかった枠・extras（いちばん新しい枠の作れなかった印・新しい形の言葉 v: 3・新しい形の版 v: 2）
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { checkEmphasis, emphasisFieldText, firstOccurrence, splitEmphasis } from '../../domain/emphasis'
 import { deepEqual, stableStringify } from '../../domain/equal'
-import { correctionIdOf, editionFailIdOf, editionIdOf, isRecordIdFor, termIdOf, termPackIdOf, topicIdOf } from '../../domain/ids'
-import { firstSyncSinceMs, isJstDateTime, isPublishedAt, isWithinRetention, isYm, isYmd, jstStartOfDayMs } from '../../domain/jst'
+import { triggerLinkUrl } from '../../domain/guideLinks'
+import {
+  correctionIdOf,
+  editionFailIdOf,
+  editionIdOf,
+  isRecordIdFor,
+  normalizeIdText,
+  RUN_ID_RE,
+  termIdOf,
+  termPackIdOf,
+  topicIdOf,
+} from '../../domain/ids'
+import {
+  addDaysToDate,
+  firstSyncSinceMs,
+  isJstDateTime,
+  isPublishedAt,
+  isWithinRetention,
+  jstStartOfDayMs,
+  PUBLISHED_UNKNOWN_NOTE,
+  RETENTION_DAYS,
+} from '../../domain/jst'
 import { isKnownTerm } from '../../domain/known'
-import { countChars, RECORD_LIMITS } from '../../domain/limits'
+import { countChars, RECORD_LIMITS, WORD_NORMS } from '../../domain/limits'
 import { DEFAULT_OUTLET_LIST } from '../../domain/outlets'
-import { repairTopic, type RepairOutcome, type ShownTopic } from '../../domain/repair'
-import { GENRE_VALUES, type TermEntry, type Topic } from '../../domain/types'
+import { repairEdition, repairWord, type RepairOutcome, type ShownWord } from '../../domain/repair'
+import { applyPack, dictionaryOf } from '../../domain/terms'
+import { KNOWN_V, type TermEntry, type WordItem } from '../../domain/types'
 import {
   checkCorrection,
   checkEdition,
   checkEditionFail,
   checkEditionNorms,
-  checkMajorsPerDay,
   checkRecord,
   checkTermPack,
-  checkTopic,
+  checkWord,
+  isPlainText,
+  wordChars,
 } from '../../domain/validate'
+import { backlinksOf, destinationOf } from '../../domain/wordNet'
 import {
-  CHAIN_CORRECTION_TEXT,
-  CLOSURE_CORRECTION_TEXT,
-  CLOSURE_EMPHASIS,
-  CREDIT_CC_BY_RANK,
-  CREDIT_PRESS_RANK,
+  FAKE_AGAIN_LEDGER,
+  FAKE_CHECK_MODEL,
   FAKE_CREDIT_AUTHOR,
+  FAKE_MODEL,
   FAKE_MONTH_EXTRAS,
-  FAKE_MONTH_STAGE3_EXTRAS,
+  FAKE_MONTH_MAX_DAYS,
+  FAKE_NAME_TOKENS,
   FAKE_TOPIC_SCENES,
   FAKE_URL_PREFIX,
-  FAKE_VIA,
   fakeRecordsOf,
   makeFakeEdition,
   makeFakeMonth,
-  RULING_JP_KEY,
-  RULING_US_KEY,
   type FakeEdition,
   type FakeMonth,
   type FakeTopicScene,
 } from './fakeEditions'
-import { FAKE_CREDIT_OUTLETS, FAKE_OUTLET_NAMES, FAKE_OUTLETS, FAKE_UNLISTED_OUTLET } from './fakeOutlets'
+import {
+  FAKE_ARTICLE_OUTLETS,
+  FAKE_CREDIT_OUTLETS,
+  FAKE_MAKER,
+  FAKE_MAKER_PRODUCT,
+  FAKE_OUTLET_NAMES,
+  FAKE_OUTLETS,
+} from './fakeOutlets'
 
 const opts = { outlets: FAKE_OUTLETS }
 const ED_OPTS = { date: '2026-11-15', slot: '12', seed: 'test' } as const
 const ed = makeFakeEdition(ED_OPTS)
+const ed20 = makeFakeEdition({ ...ED_OPTS, slot: '20' })
 const MONTH_OPTS = { until: '2026-11-15', days: 35 } as const
 const month = makeFakeMonth(MONTH_OPTS)
 
-const scene = (e: FakeEdition, s: FakeTopicScene): Topic => {
-  const t = e.topics.find((x) => x.id === e.scenes[s])
-  if (!t) throw new Error(`場面 ${s} の話題がありません`)
-  return t
+const scene = (e: FakeEdition, s: FakeTopicScene): WordItem => {
+  const w = e.topics.find((x) => x.id === e.scenes[s])
+  if (!w) throw new Error(`場面 ${s} の言葉がありません`)
+  return w
+}
+const keptOf = (e: FakeEdition, s: FakeTopicScene) => e.kept[e.scenes[s]]
+const allWords = (m: FakeMonth) => m.editions.flatMap((e) => e.topics)
+/** 本文に見出しの語が NFKC で出ているか（人の印 notice-name の決まり。作り直しの設計の 4.4） */
+const bodyNames = (body: string | null | undefined, word: string): boolean =>
+  normalizeIdText(body ?? '').includes(normalizeIdText(word))
+/** 人の言葉の、人の印のある資料の控えと候補の控え（発表）の本文に、見出しの語が出ているか */
+const personMarked = (e: FakeEdition, w: WordItem): boolean => {
+  const k = e.kept[w.id]
+  return (
+    k.materials.some((m) => m.personMark === 'notice-name' && bodyNames(m.body, w.word)) &&
+    k.candidate?.kind === 'notice' &&
+    bodyNames(k.candidate.body, w.word)
+  )
 }
 
 function ok<T>(r: RepairOutcome<T>): T {
@@ -68,72 +106,142 @@ function ok<T>(r: RepairOutcome<T>): T {
 /** 受け取った記録（JSON から読んだ形） */
 const received = (v: unknown) => JSON.parse(JSON.stringify(v)) as Record<string, unknown>
 
-/** 断る物を入れた1本と、後の版のコネクタが作った記録の見本（今の確かめでは断られる） */
-const rejectedIds = (e: FakeEdition) => new Set([e.scenes.connectorRejects, e.scenes.newerValues])
-/** 決まりの範囲の外になる場面（強調の無い話題・上限いっぱいの話題） */
-const outOfNormIds = (e: FakeEdition) => new Set([e.scenes.noEmphasis, e.scenes.maxLength, ...rejectedIds(e)])
-
-const allTopics = (m: FakeMonth) => m.editions.flatMap((e) => e.topics)
-
-/** 作り物の版（段階2の形の20本）の、版の決まりの範囲の知らせる物（段階3で目安を10本にしたので、本数だけ） */
-const STAGE2_COUNT_NOTE = ['話題が 20本です（目安は 10本）']
+/** AI が書く文の欄（改行・URL・記法の記号を入れない欄） */
+const writtenTexts = (w: WordItem): string[] => [
+  w.word,
+  w.reading,
+  w.oneLine,
+  w.what,
+  w.why,
+  ...w.now.flatMap((p) => (p.t === 'point' ? [] : [p.text])),
+  ...w.view.stances.flatMap((s) => [s.name, s.text]),
+  ...(w.view.split === null ? [] : [w.view.split]),
+  ...(w.view.paths ?? []).flatMap((p) => [p.gain, p.cost]),
+  ...(w.view.note === null ? [] : [w.view.note]),
+  ...w.related.flatMap((r) => [r.term, r.line]),
+]
 
 afterEach(() => {
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
+describe('作り直しの設計 9.2 の W1c の場面の一覧が全部ある', () => {
+  const extrasMonth = makeFakeMonth({ until: '2026-11-15', days: 3, extras: [...FAKE_MONTH_EXTRAS] })
+  const words = ed.topics
+  const scenes: Record<string, boolean> = {
+    'いま話題 2〜3': [2, 3].includes(words.filter((w) => w.kind === 'trend').length),
+    '定番 2〜3': [2, 3].includes(words.filter((w) => w.kind === 'staple').length),
+    'AI の知識の所': words.some((w) => w.basis.what.by === 'ai' && w.basis.why.by === 'ai' && w.sources.length === 0),
+    '利害の断り maker だけ': words.some((w) => deepEqual(w.interest, ['maker'])),
+    '利害の断り ai だけ': words.some((w) => deepEqual(w.interest, ['ai'])),
+    '利害の断り 両方': words.some((w) => deepEqual(w.interest, ['maker', 'ai'])),
+    道しるべあり: words.some((w) => w.articles.length > 0),
+    '道しるべなし（急上昇から選んだ語）': words.some((w) => w.trigger.kind === 'trends' && w.articles.length === 0),
+    急上昇の語が見出しと違う時: words.some((w) => w.trigger.kind === 'trends' && w.trigger.term === null),
+    '人の言葉（1段目の印つき）': words.some(
+      (w) => w.subject === 'person' && w.field !== 'culture' && w.basis.what.by === 'sources' && personMarked(ed, w),
+    ),
+    '前にも（prevDate）': words.some((w) => w.kind === 'trend' && w.prevDate !== null),
+    'また話題に（30日の内の前の言葉）': month.editions.at(-1)!.edition.again.some((a) => a.wordId !== null),
+    'また話題に（30日より前の語）': ed.edition.again.some((a) => a.wordId === null),
+    訂正: month.corrections.length > 0,
+    作れなかった枠: month.editionFails.length > 0,
+    '新しい形の言葉 v: 3': extrasMonth.editions.at(-1)!.topics.some((w) => (w.v as number) === 3),
+    '30日の網（つながる言葉で前の版の言葉どうしがつながる）':
+      backlinksOf(month.editions.at(-1)!.topics[FAKE_TOPIC_SCENES.deepen - 1], allWords(month)).length > 0,
+    '辞書の束の words': ed.termPack.words.length === 5,
+  }
+
+  it('どの場面もある', () => {
+    for (const [name, has] of Object.entries(scenes)) expect([name, has]).toEqual([name, true])
+  })
+})
+
 describe('makeFakeEdition: 版の形', () => {
-  it('20本（国内10・世界10、7つのジャンルすべて、重大印1をいちばん上）', () => {
-    expect(ed.topics).toHaveLength(20)
-    expect(ed.topics.map((t) => t.rank)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1))
-    expect(ed.topics.filter((t) => t.region === 'jp')).toHaveLength(10)
-    expect(ed.topics.filter((t) => t.region === 'world')).toHaveLength(10)
-    for (const g of GENRE_VALUES) expect(ed.topics.some((t) => t.genre === g)).toBe(true)
-    expect(ed.topics.filter((t) => t.major).map((t) => t.rank)).toEqual([1])
-    // 段階3で版の目安を10本にした（段階3の設計の 4.13）。作り物の版は段階2の形（20本）のままなので、本数だけを知らせる
-    expect(checkEditionNorms(ed.edition, ed.topics).map((p) => p.message)).toEqual(STAGE2_COUNT_NOTE)
-    const other = makeFakeEdition({ ...ED_OPTS, slot: '20' })
-    expect(checkMajorsPerDay([...ed.topics, ...other.topics])).toEqual([])
+  it('5語（いま話題3・定番2。順位の順）。版の決まりの範囲（語の数・混ぜ方・分野・人）で知らせる物が無い', () => {
+    expect(ed.topics.map((w) => w.rank)).toEqual([1, 2, 3, 4, 5])
+    expect(ed.topics.map((w) => w.kind)).toEqual(['trend', 'trend', 'trend', 'staple', 'staple'])
+    expect(ed.topics.map((w) => w.field)).toEqual(['economy', 'digital', 'politics', 'economy', 'digital'])
+    expect(ed.topics.filter((w) => w.subject === 'person')).toHaveLength(1)
+    expect(ed.edition.order).toHaveLength(WORD_NORMS.editionWords)
+    expect(checkEditionNorms(ed.edition, ed.topics)).toEqual([])
+    expect(checkEditionNorms(ed20.edition, ed20.topics)).toEqual([])
   })
 
-  it('id はコネクタと同じ作り方（版は枠・話題は中身の指紋・束は entries の指紋・語は key の指紋）', () => {
+  it('id はコネクタと同じ作り方（版は枠・言葉は中身の指紋・束は entries の指紋・語は key の指紋）', () => {
     expect(ed.edition.id).toBe(editionIdOf('2026-11-15', '12'))
-    expect(ed.edition.order).toEqual(ed.topics.map((t) => t.id))
-    for (const t of ed.topics) {
-      expect(t.id).toBe(topicIdOf(t))
-      expect(t.id.startsWith(`${ed.edition.id}-`)).toBe(true)
-      expect(isRecordIdFor('topics', t.id)).toBe(true)
-      expect(t.threadId).toBe(t.id)
-      expect(t.editionId).toBe(ed.edition.id)
+    expect(ed.edition.order).toEqual(ed.topics.map((w) => w.id))
+    expect(new Set(ed.edition.order).size).toBe(5)
+    for (const w of ed.topics) {
+      expect(w.id).toBe(topicIdOf(w))
+      expect(w.id.startsWith(`${ed.edition.id}-`)).toBe(true)
+      expect(isRecordIdFor('topics', w.id)).toBe(true)
+      expect(w.editionId).toBe(ed.edition.id)
+      expect(w.termId).toBe(termIdOf(w.word))
+      for (const r of w.related) expect(r.termId).toBe(termIdOf(r.term))
     }
-    expect(new Set(ed.edition.order).size).toBe(20)
     expect(ed.termPack.id).toBe(termPackIdOf(ed.edition.id, ed.termPack.entries))
     for (const e of ed.termPack.entries) expect(e.termId).toBe(termIdOf(e.key))
   })
 
-  it('場面の名前は、決めた順位の話題を指す', () => {
+  it('記録の形の版は、言葉が KNOWN_V の 2、版と辞書の束が 1。model は作り物の名前', () => {
+    for (const w of ed.topics) expect([w.v, w.model, w.check.model]).toEqual([KNOWN_V.topics, FAKE_MODEL, FAKE_CHECK_MODEL])
+    expect([ed.edition.v, ed.termPack.v]).toEqual([1, 1])
+  })
+
+  it('回の id は回の id の形（RUN_ID_RE。版・言葉・束・作れなかった印・訂正。src/domain/ids.test.ts から移した）', () => {
+    const short = makeFakeMonth({ until: '2026-11-15', days: 3 })
+    const runIds = [
+      ed.edition,
+      ed.termPack,
+      ...ed.topics,
+      ...short.editions.flatMap((e) => [e.edition, e.termPack, ...e.topics]),
+      ...short.editionFails,
+      ...short.corrections,
+    ].map((r) => r.runId)
+    for (const r of runIds) expect([r, RUN_ID_RE.test(r)]).toEqual([r, true])
+    // 回は 10:16（12:00版）・18:16（20:00版）に始まる。同じ回の記録は同じ runId
+    expect(ed.edition.runId.slice(0, 13)).toBe('r202611151016')
+    expect(ed20.edition.runId.slice(0, 13)).toBe('r202611151816')
+    for (const w of ed.topics) expect(w.runId).toBe(ed.edition.runId)
+    expect(ed.termPack.runId).toBe(ed.edition.runId)
+  })
+
+  it('場面の名前は、決めた順位の言葉を指す', () => {
     for (const [s, rank] of Object.entries(FAKE_TOPIC_SCENES)) expect(ed.scenes[s as FakeTopicScene]).toBe(ed.topics[rank - 1].id)
   })
 
-  it('作った時刻の順: 辞書の束 → 話題 → 版（版は枠の時刻より前。候補を集めた窓は日本時間）', () => {
+  it('作った時刻の順: 言葉 → 辞書の束と版（同じ commit なので同じ時刻。枠の時刻より前）。候補を集めた窓は日本時間', () => {
     const slotAt = jstStartOfDayMs('2026-11-15') + 12 * 60 * 60 * 1000
-    for (const t of ed.topics) expect(t.createdAt).toBeGreaterThan(ed.termPack.createdAt)
-    expect(ed.edition.createdAt).toBeGreaterThan(Math.max(...ed.topics.map((t) => t.createdAt)))
+    for (const w of ed.topics) expect(w.createdAt).toBeLessThan(ed.termPack.createdAt)
+    expect(ed.termPack.createdAt).toBe(ed.edition.createdAt)
     expect(ed.edition.createdAt).toBeLessThan(slotAt)
-    expect(ed.edition.window?.since).toBe('2026-11-14T20:00+09:00')
-    expect(isJstDateTime(ed.edition.window?.until)).toBe(true)
-    for (const t of ed.topics) for (const s of t.sources) if (s.publishedAt) expect(isPublishedAt(s.publishedAt)).toBe(true)
+    expect(ed.edition.window).toEqual({ since: '2026-11-14T20:00+09:00', until: '2026-11-15T10:16+09:00' })
+    expect(ed20.edition.window?.since).toBe('2026-11-15T12:00+09:00')
+    for (const w of ed.topics) {
+      for (const s of w.sources) {
+        if (s.publishedAt !== null) expect(isPublishedAt(s.publishedAt)).toBe(true)
+        // 読んだ日は控えを取った日（その回の日）
+        expect(s.readAt).toBe('2026-11-15')
+      }
+      if (w.trigger.kind === 'trends') expect(isJstDateTime(w.trigger.at)).toBe(true)
+    }
+    expect(ed.edition.notChosen).toEqual([])
+  })
+
+  it('日付の形が違えば投げる', () => {
+    expect(() => makeFakeEdition({ ...ED_OPTS, date: '2026-02-30' })).toThrow(RangeError)
   })
 })
 
 describe('makeFakeEdition: 同じ種からは同じ物', () => {
-  it('同じ種・日付・枠からは同じ物、種が違えば違う物', () => {
+  it('同じ種・日付・枠からは同じ物、種が違えば違う物（場面の順位は同じ）', () => {
     expect(deepEqual(makeFakeEdition(ED_OPTS), ed)).toBe(true)
     const other = makeFakeEdition({ ...ED_OPTS, seed: 'other' })
     expect(other.edition.order).not.toEqual(ed.edition.order)
-    // 種が変わっても、場面のある順位は変わらない
-    expect(other.topics[FAKE_TOPIC_SCENES.maxLength - 1].id).toBe(other.scenes.maxLength)
+    expect(other.topics.map((w) => w.word)).toEqual(ed.topics.map((w) => w.word))
+    expect(other.scenes.person).toBe(other.topics[FAKE_TOPIC_SCENES.person - 1].id)
   })
 
   it('Math.random・Date.now・今の時刻を使わない', () => {
@@ -147,312 +255,262 @@ describe('makeFakeEdition: 同じ種からは同じ物', () => {
     expect(deepEqual(makeFakeEdition(ED_OPTS), ed)).toBe(true)
     expect(deepEqual(makeFakeMonth(MONTH_OPTS), month)).toBe(true)
   })
-
-  it('日付の形が違えば投げる', () => {
-    expect(() => makeFakeEdition({ ...ED_OPTS, date: '2026-02-30' })).toThrow(RangeError)
-  })
 })
 
 describe('中身はすべて作り物（docs/SPEC.md の 3.・16.3）', () => {
-  const everything = [ed, makeFakeEdition({ ...ED_OPTS, slot: '20', seed: 'x' })]
+  const everything = [ed, ed20, makeFakeEdition({ ...ED_OPTS, slot: '20', seed: 'x' })]
   const json = stableStringify({ everything, month })
 
-  it('URL は https://example.com/ で始まる物だけ（出典の url も、文の中も）', () => {
+  it('URL は https://example.com/ で始まる物だけ（記録の URL も、控えの URL も、文の中も）', () => {
     const urls = json.match(/[a-z]+:\/\/[^"\s\\]*/gi) ?? []
     expect(urls.length).toBeGreaterThan(0)
     for (const u of urls) expect(u.startsWith(FAKE_URL_PREFIX)).toBe(true)
-    for (const t of [...ed.topics, ...allTopics(month)])
-      for (const s of t.sources) expect(s.url.startsWith(FAKE_URL_PREFIX)).toBe(true)
+    for (const w of [...ed.topics, ...allWords(month)]) {
+      for (const s of w.sources) expect(s.url.startsWith(FAKE_URL_PREFIX)).toBe(true)
+      for (const a of w.articles) expect(a.url.startsWith(FAKE_URL_PREFIX)).toBe(true)
+      if (w.trigger.kind !== 'staple') expect(w.trigger.url.startsWith(FAKE_URL_PREFIX)).toBe(true)
+    }
   })
 
-  it('社の名前は作り物の一覧だけ、読んだ所は「××ニュース」だけ', () => {
-    for (const t of [...ed.topics, ...allTopics(month)]) {
-      for (const s of t.sources) {
-        expect(FAKE_OUTLET_NAMES).toContain(s.outlet)
-        if (s.via !== null) expect(s.via).toBe(FAKE_VIA)
+  it('社の名前は作り物の一覧だけ（出典・発表の社・道しるべの社名）。読んだ所は通さない', () => {
+    for (const e of [...everything, ...month.editions]) {
+      for (const w of e.topics) {
+        for (const s of w.sources) {
+          expect(FAKE_OUTLET_NAMES).toContain(s.outlet)
+          expect(s.via).toBeNull()
+        }
+        if (w.trigger.kind === 'notice') expect(FAKE_OUTLET_NAMES).toContain(w.trigger.outlet)
+        for (const a of w.articles) expect(FAKE_ARTICLE_OUTLETS).toContain(a.outletName)
       }
-      for (const n of t.outletNames) expect(FAKE_OUTLET_NAMES).toContain(n)
+      for (const a of e.edition.again.flatMap((x) => x.articles)) expect(FAKE_ARTICLE_OUTLETS).toContain(a.outletName)
     }
   })
 
-  it('本物の社・読んだ所の名前とホストを含まない', () => {
+  it('本物の社・出どころ（Google トレンド・Wikipedia 日本語版・Wikidata を含む）の名前・別の名前・ホストを含まない', () => {
     for (const e of [...DEFAULT_OUTLET_LIST.outlets, ...DEFAULT_OUTLET_LIST.vias]) {
-      expect(json).not.toContain(e.name)
-      for (const h of e.hosts) expect(json).not.toContain(h)
+      for (const name of [e.name, ...(e.aliases ?? [])]) expect([name, json.includes(name)]).toEqual([name, false])
+      for (const h of e.hosts) expect([h, json.includes(h)]).toEqual([h, false])
     }
-    expect(json).not.toMatch(/yahoo|google/i)
+    expect(json).not.toMatch(/yahoo|google|wiki(?:pedia|data)/i)
   })
 
-  it('作り物の社の一覧で、リンクになる出典と、一覧に無いホストで文として出る出典の両方がある', () => {
-    const shown = ed.topics.map((t) => ok(repairTopic(received(t), opts)))
-    const sources = shown.flatMap((t) => t.sources)
-    expect(sources.some((s) => s.link !== null && s.via === null)).toBe(true)
-    expect(sources.some((s) => s.link !== null && s.via === FAKE_VIA)).toBe(true)
-    const newer = shown.find((t) => t.id === ed.scenes.newerValues) as ShownTopic
-    expect(newer.sources.find((s) => s.outlet === FAKE_UNLISTED_OUTLET)?.link).toBeNull()
+  it('作り手の会社の名前は作り物（◆◆ラボ）で、道しるべの題と急上昇の語の控えにだけ出る。製品の名前は出ない', () => {
+    expect(json).not.toContain(FAKE_MAKER_PRODUCT)
+    for (const w of [...ed.topics, ...allWords(month)]) {
+      const record = JSON.stringify({ ...w, articles: [] })
+      expect([w.id, record.includes(FAKE_MAKER)]).toEqual([w.id, false])
+    }
+  })
+
+  it('人の言葉は記号の名字の作り物の人だけ', () => {
+    for (const w of [...ed.topics, ...allWords(month)].filter((x) => x.subject === 'person'))
+      expect(w.word).toMatch(/^[〇△□▽◇×▲■●☆★]{2,3} \S+$/u)
   })
 })
 
-describe('上限の内（docs/SPEC.md の 7.1 の「上限の一覧と決まりの範囲」）', () => {
-  it('断る物を入れた1本のほかは、コネクタの強調の確かめで errors が 0', () => {
-    for (const t of ed.topics) {
-      const r = checkEmphasis(t)
-      if (t.id === ed.scenes.connectorRejects) expect(r.errors.length).toBeGreaterThan(0)
-      else expect(r.errors).toEqual([])
+describe('決まりの範囲と上限（作り直しの設計の 2.3）', () => {
+  const editions = [ed, ed20, ...month.editions]
+
+  it('どの言葉も checkWord で断る物も知らせる物も無い。版・辞書の束・版の決まりの範囲も同じ', () => {
+    for (const e of editions) {
+      for (const w of e.topics) expect([w.id, checkWord(w, opts)]).toEqual([w.id, { errors: [], warnings: [] }])
+      expect([e.edition.id, checkEdition(e.edition)]).toEqual([e.edition.id, { errors: [], warnings: [] }])
+      expect([e.edition.id, checkTermPack(e.termPack)]).toEqual([e.edition.id, { errors: [], warnings: [] }])
+      expect([e.edition.id, checkEditionNorms(e.edition, e.topics)]).toEqual([e.edition.id, []])
     }
   })
 
-  it('断る物を入れた1本と後の版の記録の見本のほかは、コネクタが送る直前の確かめで断る物が無い', () => {
-    for (const t of ed.topics) if (!rejectedIds(ed).has(t.id)) expect(checkTopic(t, opts).errors).toEqual([])
-    expect(checkEdition(ed.edition)).toEqual({ errors: [], warnings: [] })
-    expect(checkTermPack(ed.termPack)).toEqual({ errors: [], warnings: [] })
-  })
-
-  it('決まりの範囲の真ん中の話題は、知らせる物も無い（強調の無い話題・上限いっぱいの話題のほか）', () => {
-    for (const t of ed.topics) if (!outOfNormIds(ed).has(t.id)) expect(checkTopic(t, opts)).toEqual({ errors: [], warnings: [] })
-  })
-
-  it('記録の json は表ごとの上限の内（辞書の束も 200語まで）', () => {
-    for (const t of ed.topics) expect(stableStringify(t).length).toBeLessThanOrEqual(RECORD_LIMITS.json.topics)
-    expect(stableStringify(ed.edition).length).toBeLessThanOrEqual(RECORD_LIMITS.json.editions)
-    expect(stableStringify(ed.termPack).length).toBeLessThanOrEqual(RECORD_LIMITS.json.termPacks)
-    expect(ed.termPack.entries.length).toBeLessThanOrEqual(RECORD_LIMITS.termPack.entries)
-  })
-
-  it('上限いっぱいの話題: 境目の字数ちょうどで通り、1字多いと断る。強調も全体で60か所・各40字で、json は 100,000字に入る', () => {
-    const t = scene(ed, 'maxLength')
-    const T = RECORD_LIMITS.topic
-    const n = countChars
-    expect(n(t.headline)).toBe(T.headline)
-    expect(n(t.summary)).toBe(T.summary)
-    expect(n(t.rankReason)).toBe(T.rankReason)
-    expect(n(t.conclusion.note)).toBe(T.conclusionNote)
-    for (const v of Object.values(t.soWhat)) expect(n(v ?? '')).toBe(T.soWhat)
-    expect(t.stakeholders).toHaveLength(T.stakeholders)
-    for (const s of t.stakeholders) {
-      expect([n(s.name), n(s.stanceNote ?? ''), n(s.claim ?? ''), n(s.reason ?? '')]).toEqual([
-        T.stakeholderName,
-        T.stanceNote,
-        T.claim,
-        T.claimReason,
-      ])
+  it('字数は決まりの範囲の中（wordChars で数える。本文は 1,300〜1,500字）', () => {
+    const N = WORD_NORMS
+    const within = (n: number, r: { min: number; max: number }) => n >= r.min && n <= r.max
+    for (const w of editions.flatMap((e) => e.topics)) {
+      const c = wordChars(w)
+      expect([w.id, c.body >= N.body.min && c.body <= N.body.max]).toEqual([w.id, true])
+      for (const k of ['oneLine', 'what', 'why', 'now', 'view'] as const)
+        expect([w.id, k, within(c[k], N[k])]).toEqual([w.id, k, true])
+      expect(within(w.related.length, N.related)).toBe(true)
+      for (const r of w.related) expect([r.term, within(countChars(r.line), N.relatedLine)]).toEqual([r.term, true])
+      expect(w.view.stances.length === 0 || within(w.view.stances.length, N.stances)).toBe(true)
+      expect(w.sources.length).toBeLessThanOrEqual(N.sources.max)
     }
-    if (t.view.kind !== 'opposed') throw new Error('対立見解がある話題のはず')
-    expect([n(t.view.axis), n(t.view.issue ?? ''), n(t.view.aiView), n(t.view.counterView)]).toEqual([
-      T.axis,
-      T.issue,
-      T.aiView,
-      T.counterView,
+  })
+
+  it('立場どうしの言い分の分量の差は 10% まで（立場の並びは change → keep → other、進む先は立場ごとに1つ）', () => {
+    for (const w of editions.flatMap((e) => e.topics)) {
+      const ns = w.view.stances.map((s) => countChars(s.text))
+      if (ns.length) expect((Math.max(...ns) - Math.min(...ns)) * 100).toBeLessThanOrEqual(Math.max(...ns) * 10)
+      const order = ['change', 'keep', 'other']
+      expect(w.view.stances.map((s) => order.indexOf(s.lean))).toEqual(
+        [...w.view.stances.map((s) => order.indexOf(s.lean))].sort(),
+      )
+      if (ns.length) expect(w.view.paths?.map((p) => p.stance)).toEqual(ns.map((_, i) => i))
+    }
+  })
+
+  it('AI が書く文の欄に改行・URL・記法の記号が無い', () => {
+    for (const w of editions.flatMap((e) => e.topics))
+      for (const t of writtenTexts(w)) expect([t, isPlainText(t), t.trim() === t]).toEqual([t, true, true])
+  })
+
+  it('記録の json は表ごとの上限の内', () => {
+    for (const e of editions) {
+      for (const w of e.topics) expect(stableStringify(w).length).toBeLessThanOrEqual(RECORD_LIMITS.json.topics)
+      expect(stableStringify(e.edition).length).toBeLessThanOrEqual(RECORD_LIMITS.json.editions)
+      expect(stableStringify(e.termPack).length).toBeLessThanOrEqual(RECORD_LIMITS.json.termPacks)
+    }
+  })
+})
+
+describe('言葉の場面（FAKE_TOPIC_SCENES）', () => {
+  it('1位: いま話題・急上昇の語が見出しと同じ・道しるべ3件・maker（道しるべの題に作り手の会社の名前）・前にも', () => {
+    const w = scene(ed, 'trendSame')
+    expect(w.trigger).toMatchObject({ kind: 'trends', geo: 'JP', term: w.word })
+    expect(w.articles).toHaveLength(3)
+    expect(w.articles.some((a) => a.title.includes(FAKE_MAKER))).toBe(true)
+    expect(w.interest).toEqual(['maker'])
+    expect(w.prevDate).toBe(addDaysToDate(ED_OPTS.date, -40))
+    expect(w.prevDate! <= addDaysToDate(ED_OPTS.date, -RETENTION_DAYS)).toBe(true)
+    expect(w.now.map((p) => p.t)).toEqual(['checked', 'checked', 'ai', 'ai', 'point'])
+    // CC BY-SA の作り物の辞典の出典（読んだ日つき）を、どういうもの？・なぜ大事？の欄の印に使う
+    const dict = w.sources.findIndex((s) => s.outlet === FAKE_CREDIT_OUTLETS.ccBySa)
+    expect(w.sources[dict].readAt).toBe(ED_OPTS.date)
+    expect(w.basis).toEqual({ what: { by: 'sources', refs: [dict] }, why: { by: 'mixed', refs: [dict] } })
+  })
+
+  it('2位: 急上昇の語が見出しと違う（記録の term は null。作り手の会社の名前は急上昇の語の控えにだけ）・道しるべなし・AI の知識の所・maker と ai', () => {
+    const w = scene(ed, 'trendOther')
+    expect(w.trigger).toMatchObject({ kind: 'trends', term: null })
+    const cand = keptOf(ed, 'trendOther').candidate
+    expect(cand?.kind === 'trends' && cand.term !== w.word && cand.term.includes(FAKE_MAKER)).toBe(true)
+    expect(JSON.stringify(w)).not.toContain(cand?.kind === 'trends' ? cand.term : '?')
+    expect([w.articles, w.sources]).toEqual([[], []])
+    expect(w.basis).toEqual({ what: { by: 'ai', refs: [] }, why: { by: 'ai', refs: [] } })
+    expect(new Set(w.now.map((p) => p.t))).toEqual(new Set(['ai', 'point']))
+    expect(w.interest).toEqual(['maker', 'ai'])
+    expect(w.field).toBe('digital')
+  })
+
+  it('3位: 府省の発表から・人の言葉の1段目（人の印のある控え・field は politics・どういうもの？は資料で確かめた）・探す語に足した言葉', () => {
+    const w = scene(ed, 'person')
+    expect(w.subject).toBe('person')
+    expect(w.field).toBe('politics')
+    expect(w.trigger).toMatchObject({ kind: 'notice', outlet: FAKE_CREDIT_OUTLETS.site })
+    expect(w.basis.what.by).toBe('sources')
+    const marked = keptOf(ed, 'person').materials.filter((m) => m.personMark === 'notice-name')
+    expect(marked).toHaveLength(1)
+    expect(w.basis.what.refs.map((i) => w.sources[i].url)).toContain(marked[0].url)
+    expect(w.trigger.kind === 'notice' && w.trigger.url).toBe(marked[0].url)
+    // 人の印は「府省の発表の控えで、見出しの語が本文に NFKC で出ている」物（作り直しの設計の 4.4）。発表の候補の控えの本文にも出ている。
+    // 印の無い控えの本文には出ない
+    expect(bodyNames(marked[0].body, w.word)).toBe(true)
+    expect(marked[0].body).toContain('〇〇大臣')
+    expect(personMarked(ed, w)).toBe(true)
+    for (const m of keptOf(ed, 'person').materials.filter((x) => x.personMark === null))
+      expect(bodyNames(m.body, w.word)).toBe(false)
+    for (const e of [ed20, ...month.editions])
+      for (const p of e.topics.filter((x) => x.subject === 'person')) expect([p.id, personMarked(e, p)]).toEqual([p.id, true])
+    expect(w.searchQuery).toBe(`${w.word}（〇〇大臣）`)
+    // 人を取り上げない段・芸能・スポーツの人なら断る（人の言葉の場面である事の確かめ）
+    expect(checkWord(w, { ...opts, personStage: 'off' }).errors.map((e) => e.path)).toEqual(['subject'])
+  })
+
+  it('4位: 定番・前の言葉のつながる言葉から（1つの版だけの時は同じ版の1位）・立場3つ・PDL とリンクにしない社の出典', () => {
+    const w = scene(ed, 'deepen')
+    const index = scene(ed, 'trendSame')
+    expect(w.trigger).toEqual({ kind: 'staple', via: 'deepen', from: { termId: index.termId, term: index.word } })
+    expect(index.related.map((r) => r.termId)).toContain(w.termId)
+    expect(w.prevDate).toBeNull()
+    expect(w.view.stances.map((s) => s.lean)).toEqual(['change', 'keep', 'other'])
+    expect(w.sources.map((s) => s.outlet)).toEqual([FAKE_CREDIT_OUTLETS.pdl, FAKE_CREDIT_OUTLETS.noLink])
+    expect(ok(repairWord(received(w), opts)).sources.map((s) => s.link === null)).toEqual([false, true])
+  })
+
+  it('5位: 定番（12:00版は分野の巡り・20:00版は基本の言葉）・note の見方・ai だけ・CC0 と CC BY（著者つき）・掲載日時の無い出典', () => {
+    const w = scene(ed, 'staple')
+    expect(w.trigger).toEqual({ kind: 'staple', via: 'field', from: null })
+    expect(scene(ed20, 'staple').trigger).toEqual({ kind: 'staple', via: 'basic', from: null })
+    expect(w.view).toMatchObject({ stances: [], split: null, paths: null })
+    expect(typeof w.view.note).toBe('string')
+    expect(w.interest).toEqual(['ai'])
+    expect(w.sources.map((s) => [s.outlet, s.author])).toEqual([
+      [FAKE_CREDIT_OUTLETS.cc0, undefined],
+      [FAKE_CREDIT_OUTLETS.ccBy, FAKE_CREDIT_AUTHOR],
     ])
-    expect(t.timeline).toHaveLength(T.timeline)
-    for (const e of t.timeline) expect(n(e.text)).toBe(T.timelineText)
-    expect(t.terms).toHaveLength(T.terms)
-    for (const e of t.terms) {
-      expect(n(e.term)).toBe(T.term)
-      expect(e.aliases).toHaveLength(T.termAliases)
-      for (const a of e.aliases) expect(n(a)).toBe(T.termAlias)
-      expect(n(e.explanation)).toBe(T.termExplanation)
+    expect(w.sources[0]).toMatchObject({ publishedAt: null, publishedNote: PUBLISHED_UNKNOWN_NOTE })
+    expect('author' in w.sources[0]).toBe(false)
+  })
+
+  it('repairWord で読める。出典はリンクにしない社のほかはリンクになり、拾ったきっかけのリンクは急上昇の一覧・発表の社のホスト', () => {
+    for (const w of [...ed.topics, ...ed20.topics]) {
+      const shown: ShownWord = ok(repairWord(received(w), opts))
+      expect(shown.word).toBe(w.word)
+      for (const s of shown.sources)
+        expect([s.outlet, s.link === null]).toEqual([s.outlet, s.outlet === FAKE_CREDIT_OUTLETS.noLink])
+      if (w.trigger.kind !== 'staple') expect(triggerLinkUrl(w.trigger, FAKE_OUTLETS)).toBe(w.trigger.url)
     }
-    expect(t.sources).toHaveLength(T.sources)
-    for (const s of t.sources) {
-      expect([n(s.title), s.url.length, n(s.publishedNote ?? '')]).toEqual([T.sourceTitle, T.url, T.publishedNote])
-    }
-    expect(t.unverified).toHaveLength(T.unverified)
-    for (const u of t.unverified) expect(n(u)).toBe(T.unverifiedText)
-    expect(t.check?.claims).toBe(T.checkClaims)
-    const phrases = Object.values(t.emphasis)
-    expect(phrases.flat()).toHaveLength(RECORD_LIMITS.emphasis.total)
-    for (const p of phrases) expect(p.length).toBeLessThanOrEqual(RECORD_LIMITS.emphasis.perField)
-    for (const p of phrases.flat()) expect(n(p)).toBe(RECORD_LIMITS.emphasis.phraseMax)
-    expect(stableStringify(t).length).toBeLessThanOrEqual(RECORD_LIMITS.json.topics)
-    const r = checkTopic(t, opts)
-    expect(r.errors).toEqual([])
-    // 決まりの範囲の外（見出し・要約・用語の数・強調の2割）は知らせるだけ
-    expect(r.warnings.length).toBeGreaterThan(0)
-    // 1字多いと断る
-    const longer = { ...t, summary: `${t.summary}あ` }
-    expect(checkTopic({ ...longer, id: topicIdOf(longer), threadId: topicIdOf(longer) }, opts).errors.map((e) => e.path)).toEqual(
-      ['summary'],
+  })
+
+  it('また話題に: 30日より前に届けた語の行（前の言葉は30日の内に無いので wordId は null。この版の言葉の外の語）', () => {
+    expect(ed.edition.again).toHaveLength(1)
+    const a = ed.edition.again[0]
+    expect(a).toMatchObject({ term: FAKE_AGAIN_LEDGER.term, oneLine: FAKE_AGAIN_LEDGER.oneLine, wordId: null })
+    expect(a.termId).toBe(termIdOf(FAKE_AGAIN_LEDGER.term))
+    expect(ed.topics.map((w) => w.termId)).not.toContain(a.termId)
+    expect(isJstDateTime(a.at)).toBe(true)
+  })
+})
+
+describe('辞書の束（作り直しの設計の 2.7）', () => {
+  it('words はこの版の言葉（order の順）の termId・種類・分野・つながる言葉', () => {
+    expect(ed.termPack.words).toEqual(
+      ed.topics.map((w) => ({ termId: w.termId, kind: w.kind, field: w.field, related: w.related.map((r) => r.termId) })),
     )
   })
 
-  it('話題の用語は辞書の束の写し（束には使った語が全部ある）', () => {
+  it('辞書が空の時は、見出しとつながる言葉の全部が束に入る（同じ語は1つ。見出しにした語は「一言で」・読み・時点）', () => {
     const byId = new Map(ed.termPack.entries.map((e) => [e.termId, e]))
     expect(byId.size).toBe(ed.termPack.entries.length)
-    for (const t of ed.topics)
-      for (const term of t.terms) {
-        const e = byId.get(term.termId) as TermEntry
-        expect(term).toEqual({ termId: e.termId, term: e.term, aliases: e.aliases, explanation: e.explanation, asOf: e.asOf })
+    for (const w of ed.topics) {
+      expect(byId.get(w.termId)).toMatchObject({ term: w.word, explanation: w.oneLine, reading: w.reading, asOf: w.asOf, rev: 1 })
+      for (const r of w.related) expect(byId.has(r.termId)).toBe(true)
+    }
+    // つながる言葉だけの語は、読みが無く、説明は最初に使った言葉の一行
+    const index = scene(ed, 'trendSame')
+    const stock = byId.get(index.related[0].termId)
+    expect(stock).toMatchObject({ explanation: index.related[0].line, asOf: null })
+    expect(stock?.reading).toBeUndefined()
+  })
+
+  it('言葉の表記・別名・時点は、その時の辞書の写し（束を重ねた辞書と同じ）', () => {
+    let dict = new Map<string, TermEntry>()
+    for (const e of month.editions) {
+      const before = dict
+      dict = applyPack(dict, e.termPack.entries)
+      for (const w of e.topics) {
+        expect(dict.get(w.termId)).toMatchObject({ term: w.word, aliases: w.aliases, reading: w.reading })
+        for (const r of w.related) {
+          const entry = before.get(r.termId) ?? e.kept[w.id].entries.find((x) => x.termId === r.termId) ?? dict.get(r.termId)
+          expect([r.term, r.aliases]).toEqual([entry?.term, entry?.aliases])
+        }
       }
-  })
-})
-
-describe('話題の場面（docs/SPEC.md の 16.3 の「作り物の版」）', () => {
-  it('重大印・速報', () => {
-    const t = scene(ed, 'major')
-    expect([t.major, t.rank, t.conclusion.breaking]).toEqual([true, 1, true])
-  })
-
-  it('soWhat の null（暮らし・世界）', () => {
-    expect(scene(ed, 'soWhatLifeNull').soWhat.life).toBeNull()
-    expect(scene(ed, 'soWhatWorldNull').soWhat.world).toBeNull()
-    const sports = scene(ed, 'sportsNone').soWhat
-    expect([sports.life, sports.world]).toEqual([null, null])
-  })
-
-  it('確かめられなかった当事者（claim: null）と立場の補足', () => {
-    const t = scene(ed, 'unverifiedStakeholder')
-    expect(t.stakeholders).toContainEqual(
-      expect.objectContaining({ stance: 'unknown', stanceNote: null, claim: null, reason: null }),
-    )
-    expect(scene(ed, 'stanceNote').stakeholders.some((s) => typeof s.stanceNote === 'string' && s.claim !== null)).toBe(true)
-  })
-
-  it('対立見解なし: スポーツ（理由は null）と理由つき、AI のジャンル、論点', () => {
-    const sports = scene(ed, 'sportsNone')
-    expect([sports.genre, sports.view]).toEqual(['sports', { kind: 'none', noneReason: null }])
-    const withReason = scene(ed, 'noneWithReason').view
-    expect(withReason.kind === 'none' && typeof withReason.noneReason === 'string').toBe(true)
-    expect(scene(ed, 'aiGenre').genre).toBe('ai')
-    const issue = scene(ed, 'viewIssue').view
-    expect(issue.kind === 'opposed' && typeof issue.issue === 'string').toBe(true)
-    expect(scene(ed, 'emptyConclusionNote').conclusion.note).toBe('')
-  })
-
-  it('経緯の when: null の行・年月だけの行', () => {
-    expect(scene(ed, 'timelineWhenNull').timeline.some((e) => e.when === null)).toBe(true)
-    expect(scene(ed, 'timelineYearMonth').timeline.some((e) => isYm(e.when))).toBe(true)
-  })
-
-  it('国の添え字の語（「与党（日本）」「与党（米国）」は表記が同じで別の語）', () => {
-    const jp = scene(ed, 'jpRulingParty').terms.find((x) => x.termId === termIdOf(RULING_JP_KEY))
-    const us = scene(ed, 'usRulingParty').terms.find((x) => x.termId === termIdOf(RULING_US_KEY))
-    expect([jp?.term, us?.term]).toEqual(['与党', '与党'])
-    expect(jp?.termId).not.toBe(us?.termId)
-    expect(ed.termPack.entries.filter((e) => e.term === '与党').map((e) => e.key)).toEqual([RULING_US_KEY, RULING_JP_KEY])
-  })
-
-  it('出典の via（××ニュース）・日付だけ・publishedAt: null と補足', () => {
-    expect(scene(ed, 'viaSource').sources.some((s) => s.via === FAKE_VIA && s.outlet === FAKE_UNLISTED_OUTLET)).toBe(true)
-    expect(scene(ed, 'publishedDateOnly').sources.some((s) => isYmd(s.publishedAt))).toBe(true)
-    expect(scene(ed, 'publishedAtNull').sources.some((s) => s.publishedAt === null && typeof s.publishedNote === 'string')).toBe(
-      true,
-    )
-  })
-
-  it('check: null', () => {
-    expect(scene(ed, 'noCheck').check).toBeNull()
-    expect(ed.topics.filter((t) => t.check === null)).toHaveLength(1)
-  })
-
-  it('知らない決まった値・知らない欄（後の版のコネクタの記録）: repair が消さずに残す', () => {
-    const t = scene(ed, 'newerValues')
-    expect(GENRE_VALUES as readonly string[]).not.toContain(t.genre)
-    expect(checkTopic(t, opts).errors.map((e) => e.code)).toEqual(['value', 'value', 'url'])
-    const shown = ok(repairTopic(received(t), opts)) as ShownTopic & Record<string, unknown>
-    expect(shown.genre).toBe('novel')
-    expect(shown.stakeholders[0].stance).toBe('neutral')
-    expect(shown.storySeed).toEqual((t as unknown as Record<string, unknown>).storySeed)
-    expect(shown.sources[0]).toMatchObject({ paywall: false })
-    expect(shown.emphasis).toEqual(t.emphasis)
-  })
-})
-
-describe('強調の場面（docs/SPEC.md の 7.1 の「強調」・5.12）', () => {
-  it('正しい物: 要約・だから何？・経緯の大事な行だけ・AI の見解と対立見解で同じ数（断る物も知らせる物も無い）', () => {
-    const t = scene(ed, 'major')
-    expect(checkEmphasis(t)).toEqual({ errors: [], warnings: [] })
-    expect(t.emphasis.summary.length).toBeGreaterThanOrEqual(1)
-    expect(Object.keys(t.emphasis).some((k) => k.startsWith('soWhat.'))).toBe(true)
-    const timelineKeys = Object.keys(t.emphasis).filter((k) => k.startsWith('timeline.'))
-    expect(timelineKeys.length).toBeGreaterThan(0)
-    expect(timelineKeys.length).toBeLessThan(t.timeline.length)
-    expect(t.emphasis['view.aiView'].length).toBe(t.emphasis['view.counterView'].length)
-  })
-
-  it('主張のある当事者すべてに同じ数（主張を確かめられなかった当事者には付けない）', () => {
-    const t = scene(ed, 'jpRulingParty')
-    const counts = t.stakeholders.map((s, i) => (s.claim === null ? null : (t.emphasis[`stakeholders.${i}.claim`]?.length ?? 0)))
-    expect(counts).toEqual([1, 1, null])
-    expect(checkEmphasis(t)).toEqual({ errors: [], warnings: [] })
-  })
-
-  it('見通しを「見通し」の言葉ごと強調する', () => {
-    const t = scene(ed, 'outlookEmphasis')
-    expect(t.conclusion.label).toBe('outlook')
-    expect(t.emphasis.summary.some((p) => p.endsWith('見通し'))).toBe(true)
-  })
-
-  it('強調の無い話題（{}）: コネクタは要約に強調が無い事だけを知らせる', () => {
-    const t = scene(ed, 'noEmphasis')
-    expect(t.emphasis).toEqual({})
-    expect(checkEmphasis(t)).toEqual({ errors: [], warnings: [expect.objectContaining({ code: 'summary-missing' })] })
-  })
-
-  it('同じ語句が欄に2回出る文: 強調はその欄で最初に出る所に付く', () => {
-    const t = scene(ed, 'repeatedPhrase')
-    const twice = Object.entries(t.emphasis).flatMap(([key, phrases]) => {
-      const text = emphasisFieldText(t, key) ?? ''
-      return phrases.filter((p) => text.indexOf(p) !== text.lastIndexOf(p)).map((p) => ({ text, p }))
-    })
-    expect(twice.length).toBeGreaterThan(0)
-    const { text, p } = twice[0]
-    const segs = splitEmphasis(text, [p])
-    const at = segs.findIndex((s) => s.strong)
-    expect(
-      segs
-        .slice(0, at)
-        .map((s) => s.text)
-        .join('').length,
-    ).toBe(firstOccurrence(text, p)?.start)
-    expect(segs.filter((s) => s.strong)).toHaveLength(1)
-  })
-
-  it('コネクタなら断る物（欄に無い語句・重なる語句・知らない鍵・null の欄の鍵）: repair が捨てて出し、受け取った記録は変えない', () => {
-    const t = scene(ed, 'connectorRejects')
-    const codes = checkEmphasis(t).errors.map((e) => e.code)
-    expect(codes).toEqual(expect.arrayContaining(['not-found', 'overlap', 'unknown-key', 'no-field']))
-    // 強調のほかは断る物が無い
-    for (const e of checkTopic(t, opts).errors) expect(e.code.startsWith('emphasis:')).toBe(true)
-    const raw = received(t)
-    const before = JSON.stringify(raw)
-    const shown = ok(repairTopic(raw, opts))
-    expect(JSON.stringify(raw)).toBe(before)
-    expect(shown.emphasis).toEqual({
-      summary: [t.emphasis.summary[0]],
-      'soWhat.life': [t.emphasis['soWhat.life'][0]],
-      'view.aiView': t.emphasis['view.aiView'],
-      'view.counterView': t.emphasis['view.counterView'],
-    })
-    expect(checkEmphasis({ ...t, emphasis: shown.emphasis }).errors).toEqual([])
-  })
-
-  it('断る物を入れた1本のほかは、repair が強調を何も捨てない', () => {
-    for (const t of ed.topics)
-      if (t.id !== ed.scenes.connectorRejects) expect(ok(repairTopic(received(t), opts)).emphasis).toEqual(t.emphasis)
+    }
   })
 })
 
 describe('makeFakeMonth（何日分かの版）', () => {
   const editionIds = month.editions.map((e) => e.edition.id)
-  const topics = allTopics(month)
-  const topicById = new Map(topics.map((t) => [t.id, t]))
+  const words = allWords(month)
+  const wordById = new Map(words.map((w) => [w.id, w]))
   const editionById = new Map(month.editions.map((e) => [e.edition.id, e]))
+  const newest = month.editions.at(-1)!
+  const second = month.editions.at(-2)!
 
-  it('35日分の枠（作れなかった枠を除く）を古い順に', () => {
+  it('35日分の枠（作れなかった枠を除く）を古い順に。どの版も5語', () => {
     expect(month.editions).toHaveLength(35 * 2 - 1)
     expect(editionIds).toEqual([...editionIds].sort())
     expect(editionIds[0]).toBe('2026-10-12-12')
     expect(editionIds.at(-1)).toBe('2026-11-15-20')
-    for (const e of month.editions) {
-      expect(checkEdition(e.edition).errors).toEqual([])
-      expect(checkTermPack(e.termPack).errors).toEqual([])
-      expect(checkEditionNorms(e.edition, e.topics).map((p) => p.message)).toEqual(STAGE2_COUNT_NOTE)
-      for (const t of e.topics) if (!rejectedIds(e).has(t.id)) expect(checkTopic(t, opts).errors).toEqual([])
-    }
-    const days = new Map<string, Topic[]>()
-    for (const t of topics) days.set(t.editionId.slice(0, 10), [...(days.get(t.editionId.slice(0, 10)) ?? []), t])
-    for (const ts of days.values()) expect(checkMajorsPerDay(ts)).toEqual([])
+    for (const e of month.editions) expect(e.topics).toHaveLength(5)
   })
 
   it('作れなかった枠を1つ（reasonKind: quota。版の記録は無く、印だけ）', () => {
@@ -465,72 +523,136 @@ describe('makeFakeMonth（何日分かの版）', () => {
     expect(editionIds).not.toContain(f.editionId)
   })
 
-  it('続報の鎖: 橋の開通 → 渋滞が2割減 → 点検で1日通行止め（threadId は1本目、前の話題を指す）', () => {
-    const chain = month.scenes.chain.map((id) => topicById.get(id) as Topic)
-    const heads = ['〇〇市で新しい橋が開通', '〇〇市の新しい橋、開通後の渋滞が2割減', '〇〇市の新しい橋、点検で1日通行止め']
-    chain.forEach((t, i) => expect(t.headline.startsWith(heads[i])).toBe(true))
-    expect(chain.map((t) => t.threadId)).toEqual([chain[0].id, chain[0].id, chain[0].id])
-    expect(chain[0].followUp).toBeNull()
-    expect(chain[1].followUp?.prevTopicId).toBe(chain[0].id)
-    expect(chain[2].followUp?.prevTopicId).toBe(chain[1].id)
-    for (const t of chain.slice(1)) {
-      expect(t.timeline.length).toBeGreaterThan(0)
-      expect(t.emphasis['followUp.whatsNew']?.length).toBe(1)
+  it('見出しの語を2度使わない（定番を繰り返さない・いま話題を30日の内に書き直さない。〔問I〕の A）。名前の札は足りる', () => {
+    expect(new Set(words.map((w) => w.termId)).size).toBe(words.length)
+    expect(month.editions.length + 4).toBeLessThanOrEqual(FAKE_NAME_TOKENS)
+    for (const w of words) {
+      if (w.kind === 'staple') expect(w.prevDate).toBeNull()
+      if (w.prevDate !== null) expect(w.prevDate <= addDaysToDate(w.editionId.slice(0, 10), -RETENTION_DAYS)).toBe(true)
+      // 前に届けた日は作り物の範囲より前（その日の版は作り物に無いので、作り物の中で食い違わない）
+      if (w.prevDate !== null) expect(w.prevDate < month.editions[0].edition.date).toBe(true)
     }
-    expect(chain.map((t) => t.editionId)).toEqual([...new Set(chain.map((t) => t.editionId))].sort())
-    for (const t of chain) expect(checkTopic(t, opts)).toEqual({ errors: [], warnings: [] })
   })
 
-  it('時期で変わる語: 「与党（日本）」の asOf が途中で上がり、その版の束に新しい rev の説明を足す', () => {
+  it('日数が多くても（seed:emu の --days の上限 366日まで）見出しの語を2度使わず、前にも は範囲より前。FAKE_MONTH_MAX_DAYS を超えると投げる', () => {
+    expect(FAKE_MONTH_MAX_DAYS).toBeGreaterThanOrEqual(366)
+    for (const [days, untilSlot] of [
+      [41, '20'],
+      [61, '20'],
+      [366, '12'],
+    ] as const) {
+      const long = makeFakeMonth({ until: '2026-11-15', days, untilSlot })
+      const all = allWords(long)
+      const first = long.editions[0].edition.date
+      expect([days, new Set(all.map((w) => w.termId)).size]).toEqual([days, all.length])
+      expect(long.editions.length + 4).toBeLessThanOrEqual(FAKE_NAME_TOKENS)
+      for (const w of all.filter((x) => x.prevDate !== null)) {
+        expect([w.id, w.prevDate! < first]).toEqual([w.id, true])
+        expect(w.prevDate! <= addDaysToDate(w.editionId.slice(0, 10), -RETENTION_DAYS)).toBe(true)
+      }
+      // 記号2つの札（121個）が尽きた古い版は、記号3つの札の名前（いちばん古い版の1位は、新しい版から数えた番号の札）
+      if (long.editions.length - 1 >= 121) expect(long.editions[0].topics[0].word).toMatch(/^[〇△□▽◇×▲■●☆★]{3}指数$/u)
+      // まだ見出しにしていないつながる言葉（言葉の箱）の場面も残る
+      expect(destinationOf(long.scenes.net.notYet.termId, all)).toEqual({ kind: 'note', termId: long.scenes.net.notYet.termId })
+      // 記号3つの札の言葉（古い版）も、送る直前の確かめで断る物も知らせる物も無く、人の印の本文の決まりに合う
+      for (const e of [long.editions[0], long.editions[1]]) {
+        for (const w of e.topics) expect([w.id, checkWord(w, opts)]).toEqual([w.id, { errors: [], warnings: [] }])
+        expect(checkTermPack(e.termPack)).toEqual({ errors: [], warnings: [] })
+        expect(personMarked(e, e.topics[FAKE_TOPIC_SCENES.person - 1])).toBe(true)
+      }
+    }
+    expect(() => makeFakeMonth({ until: '2026-11-15', days: FAKE_MONTH_MAX_DAYS + 1 })).toThrow(
+      new RangeError(
+        `days は3〜${FAKE_MONTH_MAX_DAYS}の整数にしてください（${FAKE_MONTH_MAX_DAYS + 1}。名前の札が足りる日数まで）`,
+      ),
+    )
+  })
+
+  it('辞書の束は、その版で新しく足した語と rev を上げた語だけ（words はその版の言葉）', () => {
+    let dict = new Map<string, TermEntry>()
+    for (const e of month.editions) {
+      expect(e.termPack.entries.length).toBeGreaterThan(0)
+      for (const entry of e.termPack.entries) {
+        const had = dict.get(entry.termId)
+        if (had) expect(entry.rev).toBeGreaterThan(had.rev)
+      }
+      dict = applyPack(dict, e.termPack.entries)
+      expect(e.termPack.words.map((x) => x.termId)).toEqual(e.topics.map((w) => w.termId))
+    }
+    expect(dictionaryOf(month.editions.map((e) => e.termPack))).toEqual(dict)
+  })
+
+  it('30日の網: 4位は1つ前の版の1位のつながる言葉を掘り下げ、5位のつながる言葉は1つ前の版の2位の語', () => {
+    month.editions.forEach((e, i) => {
+      const prev = month.editions[Math.max(0, i - 1)]
+      const deepen = e.topics[FAKE_TOPIC_SCENES.deepen - 1]
+      const from = prev.topics[FAKE_TOPIC_SCENES.trendSame - 1]
+      expect(deepen.trigger).toEqual({ kind: 'staple', via: 'deepen', from: { termId: from.termId, term: from.word } })
+      expect(from.related.map((r) => r.termId)).toContain(deepen.termId)
+      const mark = e.topics[FAKE_TOPIC_SCENES.staple - 1]
+      expect(mark.related.map((r) => r.termId)).toContain(prev.topics[FAKE_TOPIC_SCENES.trendOther - 1].termId)
+    })
+    const { deepen, toWord, notYet } = month.scenes.net
+    // 前の言葉から（この語を「つながる言葉」に持つ、前の版の言葉）
+    expect(backlinksOf(wordById.get(deepen.wordId)!, words).map((w) => w.id)).toEqual([deepen.fromWordId])
+    expect(wordById.get(deepen.fromWordId)?.editionId).toBe(second.edition.id)
+    // つながる言葉を押した時の行き先: 30日の内に見出しにした語はその言葉の詳細、まだ見出しにしていない語は言葉の箱
+    expect(wordById.get(toWord.fromWordId)?.related.map((r) => r.termId)).toContain(toWord.termId)
+    expect(destinationOf(toWord.termId, words)).toEqual({ kind: 'word', wordId: toWord.wordId })
+    expect(wordById.get(notYet.fromWordId)?.related.map((r) => r.termId)).toContain(notYet.termId)
+    expect(destinationOf(notYet.termId, words)).toEqual({ kind: 'note', termId: notYet.termId })
+  })
+
+  it('説明が新しくなった語: 1つ前の版のつながる言葉（時点 null・一行・読み無しの rev 1）→ いちばん新しい版の見出し（rev 2）', () => {
     const { termId, asOfBefore, asOfAfter, changedIn } = month.scenes.changingTerm
-    expect(asOfBefore < asOfAfter).toBe(true)
-    const uses = topics.flatMap((t) => t.terms.filter((x) => x.termId === termId).map((x) => ({ editionId: t.editionId, x })))
-    expect(uses.length).toBe(month.editions.length)
-    for (const { editionId, x } of uses) expect(x.asOf).toBe(editionId < changedIn ? asOfBefore : asOfAfter)
-    expect(editionById.get(changedIn)?.termPack.entries.find((e) => e.termId === termId)?.rev).toBe(2)
-    // 古い説明で「知ってる」を押していても、新しい説明の話題ではもう一度出る（docs/SPEC.md の 7.4）
+    expect(changedIn).toBe(newest.edition.id)
+    expect(asOfBefore).toBeNull()
+    expect(asOfAfter).toBe('2026-11')
+    const before = dictionaryOf(month.editions.slice(0, -1).map((e) => e.termPack)).get(termId)
+    expect(before).toMatchObject({ rev: 1, asOf: null })
+    expect(before?.reading).toBeUndefined()
+    const after = newest.termPack.entries.find((e) => e.termId === termId)
+    expect(after).toMatchObject({ rev: 2, asOf: asOfAfter, explanation: wordById.get(month.scenes.net.deepen.wordId)?.oneLine })
+    // つながる言葉の行で古い時点のまま「知ってる」を押していても、新しい時点の見出しではもう一度届く（docs/SPEC.md の 7.4）
     expect(isKnownTerm({ on: true, asOf: asOfBefore }, asOfBefore)).toBe(true)
     expect(isKnownTerm({ on: true, asOf: asOfBefore }, asOfAfter)).toBe(false)
   })
 
-  it('辞書の束は、その版で新しく足した語と説明を新しくした語だけ。話題の用語はその時の辞書の写し', () => {
-    const dict = new Map<string, TermEntry>()
-    for (const e of month.editions) {
-      expect(e.termPack.entries.length).toBeGreaterThan(0)
-      expect(e.termPack.entries.length).toBeLessThanOrEqual(RECORD_LIMITS.termPack.entries)
-      for (const entry of e.termPack.entries) {
-        const had = dict.get(entry.termId)
-        if (had) expect(entry.rev).toBeGreaterThan(had.rev)
-        dict.set(entry.termId, entry)
-      }
-      for (const t of e.topics)
-        for (const term of t.terms) {
-          const d = dict.get(term.termId) as TermEntry
-          expect(term).toEqual({ termId: d.termId, term: d.term, aliases: d.aliases, explanation: d.explanation, asOf: d.asOf })
-        }
-    }
+  it('また話題に: いちばん新しい版に2行（2つ前の版の1位の語と、30日より前に届けた語）。ほかの版は無い', () => {
+    const { editionId, word, ledgerTermId } = month.scenes.again
+    expect(editionId).toBe(newest.edition.id)
+    const [a, b] = newest.edition.again
+    const back = wordById.get(word.wordId)!
+    expect(back.editionId).toBe(month.editions.at(-3)?.edition.id)
+    expect(a).toMatchObject({ termId: back.termId, term: back.word, oneLine: back.oneLine, wordId: back.id })
+    expect(b).toMatchObject({ termId: ledgerTermId, wordId: null })
+    for (const e of month.editions.slice(0, -1)) expect(e.edition.again).toEqual([])
   })
 
-  it('訂正: 鎖の1本目に1つ・1つの話題に2つ・いちばん古い（30日の境の外の）話題に1つ', () => {
+  it('訂正: 1つ前の版の3位に1つ（いちばん新しい版の回の中で）・いちばん新しい版の4位に2つ・いちばん古い（30日の境の外の）版の1位に1つ', () => {
     const cs = month.corrections
     expect(cs).toHaveLength(4)
-    expect(cs.map((c) => c.createdAt)).toEqual([...cs.map((c) => c.createdAt)].sort((a, b) => a - b))
-    const perTopic = new Map<string, number>()
+    expect(cs.map((c) => c.createdAt)).toEqual([...cs.map((c) => c.createdAt)].sort((x, y) => x - y))
+    const perWord = new Map<string, number>()
     for (const c of cs) {
       expect(c.id).toBe(correctionIdOf(c))
       expect(c.editionId).toBe(c.topicId.slice(0, 13))
-      const topic = topicById.get(c.topicId) as Topic
-      expect(topic).toBeDefined()
-      // 足せるのは版の記録がある版の話題だけ（版の記録の後に足す）
-      expect(c.createdAt).toBeGreaterThan(editionById.get(topic.editionId)?.edition.createdAt ?? Infinity)
-      expect(checkCorrection(c, { existingForTopic: perTopic.get(c.topicId) ?? 0 })).toEqual({ errors: [], warnings: [] })
-      perTopic.set(c.topicId, (perTopic.get(c.topicId) ?? 0) + 1)
+      const w = wordById.get(c.topicId)!
+      expect(w).toBeDefined()
+      // 足せるのは版の記録がある版の言葉だけ（版の記録の後に足す）
+      expect(c.createdAt).toBeGreaterThan(editionById.get(w.editionId)?.edition.createdAt ?? Infinity)
+      expect(checkCorrection(c, { existingForTopic: perWord.get(c.topicId) ?? 0 })).toEqual({ errors: [], warnings: [] })
+      expect(c.text).toContain(w.word)
+      perWord.set(c.topicId, (perWord.get(c.topicId) ?? 0) + 1)
     }
-    const { chainFirst, twice, oldest } = month.scenes.corrections
-    expect(chainFirst).toBe(month.scenes.chain[0])
-    expect(cs.filter((c) => c.topicId === chainFirst).map((c) => c.text)).toEqual([CHAIN_CORRECTION_TEXT])
-    expect(perTopic.get(twice)).toBe(2)
-    expect(perTopic.get(oldest)).toBe(1)
+    const { once, twice, oldest } = month.scenes.corrections
+    expect([perWord.get(once), perWord.get(twice), perWord.get(oldest)]).toEqual([1, 2, 1])
+    expect(wordById.get(once)?.editionId).toBe(second.edition.id)
+    const onceC = cs.find((c) => c.topicId === once)!
+    expect(onceC.runId).toBe(newest.edition.runId)
+    expect(onceC.createdAt).toBeLessThan(newest.edition.createdAt)
+    expect(wordById.get(twice)?.editionId).toBe(newest.edition.id)
+    expect(wordById.get(oldest)?.editionId).toBe(month.editions[0].edition.id)
     const now = jstStartOfDayMs(MONTH_OPTS.until) + 21 * 60 * 60 * 1000
     expect(isWithinRetention(oldest.slice(0, 10), now)).toBe(false)
     expect(isWithinRetention(twice.slice(0, 10), now)).toBe(true)
@@ -539,66 +661,74 @@ describe('makeFakeMonth（何日分かの版）', () => {
   it('30日の境の外の版と、32日より前の版を含む（新しい端末が受け取らない物）', () => {
     const now = jstStartOfDayMs(MONTH_OPTS.until) + 21 * 60 * 60 * 1000
     expect(month.editions.filter((e) => !isWithinRetention(e.edition.date, now)).length).toBe(10)
-    // 初めての受け取りで購読を始める位置（端末の時計 − 32日。src/domain/jst.ts の firstSyncSinceMs）より前に書かれた版
     expect(month.editions.some((e) => e.edition.createdAt < firstSyncSinceMs(now))).toBe(true)
   })
 
   it('同じ引数からは同じ物、種が違えば違う物', () => {
     expect(deepEqual(makeFakeMonth(MONTH_OPTS), month)).toBe(true)
-    expect(makeFakeMonth({ ...MONTH_OPTS, seed: 'other' }).scenes.chain).not.toEqual(month.scenes.chain)
+    expect(makeFakeMonth({ ...MONTH_OPTS, seed: 'other' }).scenes.corrections).not.toEqual(month.scenes.corrections)
   })
 
   it('until の日を 12:00版で終える・3日の短い月・引数が違えば投げる', () => {
     const short = makeFakeMonth({ until: '2026-11-15', days: 3, untilSlot: '12' })
     expect(short.editions.map((e) => e.edition.id)).toEqual(['2026-11-13-12', '2026-11-13-20', '2026-11-14-20', '2026-11-15-12'])
-    expect(short.scenes.changingTerm.changedIn).toBe('2026-11-14-20')
+    expect(short.scenes.changingTerm.changedIn).toBe('2026-11-15-12')
     expect(short.corrections).toHaveLength(4)
-    for (const e of short.editions) expect(checkTermPack(e.termPack).errors).toEqual([])
+    for (const e of short.editions) {
+      expect(checkTermPack(e.termPack)).toEqual({ errors: [], warnings: [] })
+      for (const w of e.topics) expect(checkWord(w, opts)).toEqual({ errors: [], warnings: [] })
+    }
     expect(() => makeFakeMonth({ until: '2026-11-15', days: 2 })).toThrow(RangeError)
     expect(() => makeFakeMonth({ until: '2026/11/15', days: 5 })).toThrow(RangeError)
   })
 })
 
 describe('fakeRecordsOf（コネクタが足す順）', () => {
-  it('辞書の束 → 話題 → 版の順に、作った時刻の順で並ぶ。どの記録も表の確かめで形が合う', () => {
+  it('言葉 → 辞書の束 → 版の順に、作った時刻の順で並ぶ。どの記録も表の確かめで形が合う', () => {
     const recs = fakeRecordsOf(month)
     const counts = { termPacks: 0, topics: 0, editions: 0, editionFails: 0, corrections: 0 }
     for (const r of recs) counts[r.table] += 1
     expect(counts).toEqual({
       termPacks: month.editions.length,
-      topics: month.editions.length * 20,
+      topics: month.editions.length * 5,
       editions: month.editions.length,
       editionFails: 1,
       corrections: 4,
     })
     expect(recs.map((r) => r.record.createdAt)).toEqual([...recs.map((r) => r.record.createdAt)].sort((a, b) => a - b))
-    const seenAt = new Map(recs.map((r, i) => [r.record.id, i]))
+    const at = new Map(recs.map((r, i) => [r.record.id, i]))
     for (const e of month.editions) {
-      const at = (id: string) => seenAt.get(id) ?? -1
-      for (const t of e.topics) {
-        expect(at(e.termPack.id)).toBeLessThan(at(t.id))
-        expect(at(t.id)).toBeLessThan(at(e.edition.id))
-      }
+      for (const w of e.topics) expect(at.get(w.id)!).toBeLessThan(at.get(e.termPack.id)!)
+      expect(at.get(e.termPack.id)!).toBeLessThan(at.get(e.edition.id)!)
     }
-    for (const r of fakeRecordsOf(ed))
-      if (!rejectedIds(ed).has(r.record.id)) expect(checkRecord(r.table, r.record, opts).errors).toEqual([])
+    for (const r of recs)
+      if (r.table !== 'corrections') expect([r.record.id, checkRecord(r.table, r.record, opts).errors]).toEqual([r.record.id, []])
+    expect(fakeRecordsOf(ed).map((r) => r.table)).toEqual([
+      'topics',
+      'topics',
+      'topics',
+      'topics',
+      'topics',
+      'termPacks',
+      'editions',
+    ])
   })
 })
 
-describe('makeFakeMonth の extras（段階2の見本と E2E の場面。設計: 段階2の 5.3）', () => {
+describe('makeFakeMonth の extras（画面の見本と E2E の場面）', () => {
   const BASE = { until: '2026-11-15', untilSlot: '12', days: 7, seed: 'samples' } as const
   const plain = makeFakeMonth(BASE)
   const all = makeFakeMonth({ ...BASE, extras: [...FAKE_MONTH_EXTRAS] })
   const recordsById = (m: FakeMonth) => new Map(fakeRecordsOf(m).map((r) => [r.record.id, r]))
 
-  it('既定は何も足さない（extras を省いた時・空の時は今と同じ物。場面にも extras が無い）', () => {
+  it('既定は何も足さない（extras を省いた時・空の時は同じ物。場面にも extras が無い）。知らない場面は投げる', () => {
+    expect([...FAKE_MONTH_EXTRAS]).toEqual(['failsNext', 'newerTopic', 'newerEdition'])
     expect(deepEqual(makeFakeMonth({ ...BASE, extras: [] }), plain)).toBe(true)
     expect(plain.scenes.extras).toBeUndefined()
-    expect(deepEqual(makeFakeMonth(MONTH_OPTS), month)).toBe(true)
     expect(() => makeFakeMonth({ ...BASE, extras: ['nope' as never] })).toThrow(RangeError)
   })
 
-  it('足しても、既定の記録の id・数・中身は同じ（v を替えた2つの記録のほか）', () => {
+  it('足しても、既定の記録の id・数・中身は同じ（v を替えた2つの記録と、足した作れなかった印のほか）', () => {
     const a = recordsById(plain)
     const b = recordsById(all)
     const changed = new Set([all.scenes.extras?.newerTopic, all.scenes.extras?.newerEdition])
@@ -606,29 +736,9 @@ describe('makeFakeMonth の extras（段階2の見本と E2E の場面。設計:
       expect(b.has(id)).toBe(true)
       if (!changed.has(id)) expect([id, deepEqual(b.get(id), r)]).toEqual([id, true])
     }
-    const added = [...b.keys()].filter((id) => !a.has(id))
-    expect(added.sort()).toEqual([all.scenes.extras?.correctsEmphasis?.correctionId, all.editionFails.at(-1)?.id].sort())
-    expect(all.scenes.chain).toEqual(plain.scenes.chain)
+    expect([...b.keys()].filter((id) => !a.has(id))).toEqual([all.editionFails.at(-1)?.id])
     expect(all.scenes.corrections).toEqual(plain.scenes.corrections)
-  })
-
-  it('correctsEmphasis: 続報の鎖の3本目の要約の強調した語句そのものを正す訂正（版の 60分後）', () => {
-    const m = makeFakeMonth({ ...BASE, extras: ['correctsEmphasis'] })
-    const x = m.scenes.extras?.correctsEmphasis
-    expect(x?.topicId).toBe(m.scenes.chain[2])
-    const c = m.corrections.find((r) => r.id === x?.correctionId)!
-    expect(c.text).toBe(CLOSURE_CORRECTION_TEXT)
-    const third = m.editions.find((e) => e.edition.id === c.editionId)!
-    const topic = third.topics.find((t) => t.id === c.topicId)!
-    expect(topic.emphasis.summary).toContain(CLOSURE_EMPHASIS)
-    expect(firstOccurrence(topic.summary, CLOSURE_EMPHASIS)).not.toBeNull()
-    // 訂正の文は、強調した語句（来週の土曜に1日通行止め）の中身を正す
-    for (const w of ['通行止め', '来週の土曜', '1日']) expect(c.text).toContain(w)
-    expect(c.createdAt).toBe(third.edition.createdAt + 60 * 60 * 1000)
-    expect(c.id).toBe(correctionIdOf(c))
-    expect(checkCorrection(c, { existingForTopic: 0 })).toEqual({ errors: [], warnings: [] })
-    expect(m.corrections.map((r) => r.createdAt)).toEqual([...m.corrections.map((r) => r.createdAt)].sort((a, b) => a - b))
-    expect(m.corrections).toHaveLength(plain.corrections.length + 1)
+    expect(all.scenes.net).toEqual(plain.scenes.net)
   })
 
   it('failsNext: untilSlot の次の枠に作れなかった印だけ（版は作らない）', () => {
@@ -642,105 +752,20 @@ describe('makeFakeMonth の extras（段階2の見本と E2E の場面。設計:
     expect(f.id).toBe(editionFailIdOf(f))
     expect(checkEditionFail(f)).toEqual({ errors: [], warnings: [] })
     expect(m.editions.map((e) => e.edition.id)).not.toContain('2026-11-15-20')
-    expect(m.editionFails).toHaveLength(2)
-    // until の日を 20:00版で終える時は、次の日の 12:00
     const late = makeFakeMonth({ until: '2026-11-15', days: 3, extras: ['failsNext'] })
     expect(late.scenes.extras?.failsNext).toBe('2026-11-16-12')
   })
 
-  it('newerTopic・newerEdition: いちばん新しい版の20位の話題・版の記録を v: 2 に（id は同じ。v の誤りだけで断られる）', () => {
-    const m = makeFakeMonth({ ...BASE, extras: ['newerTopic', 'newerEdition'] })
-    const newest = m.editions.at(-1)!
+  it('newerTopic・newerEdition: いちばん新しい版の5位の言葉を v: 3・版の記録を v: 2 に（id は同じ。v の誤りだけで断られ、アプリは新しい形の記録として読む）', () => {
+    const newest = all.editions.at(-1)!
     const before = plain.editions.at(-1)!
-    expect(m.scenes.extras?.newerTopic).toBe(before.topics[19].id)
-    expect(newest.topics[19]).toEqual({ ...before.topics[19], v: 2 })
-    expect(m.scenes.extras?.newerEdition).toBe(before.edition.id)
+    expect(all.scenes.extras?.newerTopic).toBe(before.topics[4].id)
+    expect(newest.topics[4]).toEqual({ ...before.topics[4], v: 3 })
+    expect(all.scenes.extras?.newerEdition).toBe(before.edition.id)
     expect(newest.edition).toEqual({ ...before.edition, v: 2 })
-    const vErrors = (now: { path: string; code: string }[], was: { path: string; code: string }[]) =>
-      now.filter((e) => !was.some((w) => w.path === e.path && w.code === e.code))
-    expect(vErrors(checkTopic(newest.topics[19], opts).errors, checkTopic(before.topics[19], opts).errors)).toEqual([
-      expect.objectContaining({ path: 'v', code: 'value' }),
-    ])
+    expect(checkWord(newest.topics[4], opts).errors).toEqual([expect.objectContaining({ path: 'v', code: 'value' })])
     expect(checkEdition(newest.edition).errors).toEqual([expect.objectContaining({ path: 'v', code: 'value' })])
-  })
-
-  it('全部を足しても、v を替えた記録と断る物の見本のほかは、送る直前の確かめを通る', () => {
-    const changed = new Set([all.scenes.extras?.newerTopic, all.scenes.extras?.newerEdition])
-    for (const e of all.editions)
-      for (const r of fakeRecordsOf(e))
-        if (!changed.has(r.record.id) && !rejectedIds(e).has(r.record.id))
-          expect([r.record.id, checkRecord(r.table, r.record, opts).errors]).toEqual([r.record.id, []])
-    for (const f of all.editionFails) expect(checkEditionFail(f).errors).toEqual([])
-    const perTopic = new Map<string, number>()
-    for (const c of all.corrections) {
-      expect(checkCorrection(c, { existingForTopic: perTopic.get(c.topicId) ?? 0 }).errors).toEqual([])
-      perTopic.set(c.topicId, (perTopic.get(c.topicId) ?? 0) + 1)
-    }
-  })
-})
-
-describe('makeFakeMonth の段階3の extras（段階3の設計の 3.4）', () => {
-  const BASE = { until: '2026-11-15', untilSlot: '12', days: 3, seed: 'stage3' } as const
-  const plain = makeFakeMonth(BASE)
-  const before = plain.editions.at(-1)!
-
-  it('段階2の extras とは別の名前（段階2の見本の「全部を足す」は今のまま）', () => {
-    expect([...FAKE_MONTH_STAGE3_EXTRAS]).toEqual(['noWorld', 'creditSources'])
-    for (const x of FAKE_MONTH_STAGE3_EXTRAS) expect((FAKE_MONTH_EXTRAS as readonly string[]).includes(x)).toBe(false)
-  })
-
-  it('noWorld: いちばん新しい版の世界の話題を除く（版の order からも）。ほかの版・訂正は同じ', () => {
-    const m = makeFakeMonth({ ...BASE, extras: ['noWorld'] })
-    const newest = m.editions.at(-1)!
-    const worldIds = before.topics.filter((t) => t.region === 'world').map((t) => t.id)
-    expect(worldIds.length).toBeGreaterThan(0)
-    expect(m.scenes.extras?.noWorld).toEqual({ editionId: before.edition.id, removed: worldIds })
-    expect(newest.topics.every((t) => t.region === 'jp')).toBe(true)
-    expect(newest.topics).toEqual(before.topics.filter((t) => t.region !== 'world'))
-    expect(newest.edition.order).toEqual(newest.topics.map((t) => t.id))
-    expect(checkEdition(newest.edition).errors).toEqual([])
-    expect(deepEqual(m.editions.slice(0, -1), plain.editions.slice(0, -1))).toBe(true)
-    expect(m.corrections).toEqual(plain.corrections)
-  })
-
-  it('creditSources: 4位（国内）の出典を府省・庁の作り物の社に、13位（世界）を CC BY の作り物の社（著者つき）に替える', () => {
-    const m = makeFakeMonth({ ...BASE, extras: ['creditSources'] })
-    const newest = m.editions.at(-1)!
-    const x = m.scenes.extras?.creditSources
-    const press = newest.topics[CREDIT_PRESS_RANK - 1]
-    const ccBy = newest.topics[CREDIT_CC_BY_RANK - 1]
-    expect(x).toEqual({ pressTopicId: press.id, ccByTopicId: ccBy.id })
-    expect(press.region).toBe('jp')
-    expect(ccBy.region).toBe('world')
-    expect(press.sources.map((s) => s.outlet)).toEqual([
-      FAKE_CREDIT_OUTLETS.site,
-      FAKE_CREDIT_OUTLETS.title,
-      FAKE_CREDIT_OUTLETS.noLink,
-    ])
-    expect(ccBy.sources.map((s) => [s.outlet, s.author])).toEqual([[FAKE_CREDIT_OUTLETS.ccBy, FAKE_CREDIT_AUTHOR]])
-    // outletNames は出典の社だけ・URL は作り物
-    expect(press.outletNames).toEqual(press.sources.map((s) => s.outlet))
-    expect(ccBy.outletNames).toEqual([FAKE_CREDIT_OUTLETS.ccBy])
-    for (const s of [...press.sources, ...ccBy.sources]) expect(s.url.startsWith(FAKE_URL_PREFIX)).toBe(true)
-    // 中身が替わったので id を作り直し、版の order・場面の id も替える（ほかの話題は同じ）
-    for (const t of [press, ccBy]) {
-      expect(t.id).toBe(topicIdOf(t))
-      expect(t.threadId).toBe(t.id)
-    }
-    expect(press.id).not.toBe(before.topics[CREDIT_PRESS_RANK - 1].id)
-    expect(newest.edition.order).toEqual(newest.topics.map((t) => t.id))
-    expect(newest.scenes.outlookEmphasis).toBe(press.id)
-    for (const [i, t] of newest.topics.entries())
-      if (i !== CREDIT_PRESS_RANK - 1 && i !== CREDIT_CC_BY_RANK - 1) expect(t).toEqual(before.topics[i])
-    // 送る直前の確かめを通る
-    for (const t of [press, ccBy]) expect([t.id, checkTopic(t, opts).errors]).toEqual([t.id, []])
-    expect(checkEdition(newest.edition).errors).toEqual([])
-  })
-
-  it('2つを一緒に足すと、出典を替えた国内の話題が残り、世界の話題（CC BY の出典の話題も）は除かれる', () => {
-    const m = makeFakeMonth({ ...BASE, extras: ['creditSources', 'noWorld'] })
-    const newest = m.editions.at(-1)!
-    expect(newest.edition.order).toContain(m.scenes.extras?.creditSources?.pressTopicId)
-    expect(m.scenes.extras?.noWorld?.removed).toContain(m.scenes.extras?.creditSources?.ccByTopicId)
+    expect(repairWord(received(newest.topics[4]), opts)).toEqual({ kind: 'newer', id: before.topics[4].id, v: 3 })
+    expect(repairEdition(received(newest.edition))).toEqual({ kind: 'newer', id: before.edition.id, v: 2 })
   })
 })

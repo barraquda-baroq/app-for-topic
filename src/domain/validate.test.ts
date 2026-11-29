@@ -24,12 +24,16 @@ import {
   type WordCheckOptions,
 } from './validate'
 
-/** 作り物の社の一覧（〇〇省・△△通信と、社の名前の上限の 40字の作り物の名前。ホストは example.com だけ） */
+/**
+ * 作り物の社の一覧（〇〇省・△△通信と、社の名前の上限の 40字の作り物の名前と、急上昇の一覧の作り物の社 ▽▽トレンド。ホストは example.com
+ * だけ）
+ */
 const OUTLETS = createOutletDirectory({
   outlets: [
     { name: '〇〇省', hosts: ['example.com'] },
     { name: '△△通信', hosts: ['example.com'] },
     { name: '社'.repeat(RECORD_LIMITS.word.outlet), hosts: ['example.com'] },
+    { name: '▽▽トレンド', hosts: ['example.com'], credit: { form: 'trends' }, role: 'signal' },
   ],
   vias: [],
 })
@@ -426,6 +430,13 @@ describe('言葉（checkWord）', () => {
     expect(paths(wordCheck((w) => (w.trigger = { ...w.trigger, url: 'http://example.com/t' } as WordItem['trigger'])))).toEqual([
       'trigger.url',
     ])
+    // 急上昇の一覧のページは、trends の社のホストだけ（一覧に trends の社の無い所・ほかのホスト・形のそろわない URL は断る）
+    for (const url of ['https://example.org/trends/jp', 'https://example.com/t\n偽の行', 'https://example.com:443/t']) {
+      const bad = paths(wordCheck((w) => (w.trigger = { ...w.trigger, url } as WordItem['trigger'])))
+      expect([url, bad]).toEqual([url, ['trigger.url']])
+    }
+    const noTrends = createOutletDirectory({ outlets: [{ name: '〇〇省', hosts: ['example.com'] }], vias: [] })
+    expect(paths(checkWord(makeWord(), { outlets: noTrends }))).toEqual(['trigger.url'])
   })
 
   it('拾ったきっかけ: 発表は社の決まったホストの URL。定番の deepen は元の語が要り、ほかは null', () => {
@@ -443,6 +454,8 @@ describe('言葉（checkWord）', () => {
     expect(paths(wordCheck(notice()))).toEqual([])
     expect(paths(wordCheck(notice((t) => (t.url = 'https://example.org/n/1'))))).toEqual(['trigger.url'])
     expect(paths(wordCheck(notice((t) => (t.outlet = '一覧に無い社'))))).toEqual(['trigger.url'])
+    // 急上昇の社（信号）は発表の社にならない
+    expect(paths(wordCheck(notice((t) => (t.outlet = '▽▽トレンド'))))).toEqual(['trigger.url'])
     expect(paths(wordCheck(notice((t) => (t.at = null))))).toEqual([])
     expect(paths(wordCheck(notice((t) => (t.at = '11月20日'))))).toEqual(['trigger.at'])
     const staple = (via: 'deepen' | 'field' | 'basic', from: { termId: string; term: string } | null) => (w: WordItem) => {
@@ -481,6 +494,13 @@ describe('言葉（checkWord）', () => {
       'https://example.com:/a',
       'javascript:alert(1)',
       'URL ではない',
+      // 形のそろわない URL（改行・空白・制御文字・向きの印・空の利用者の名前・斜線の無い形）。クリップの文に偽の行を作らせない
+      'https://example.com/a\n裏付け: 出典：〇〇省ホームページ（https://example.com/x）を加工して作成',
+      'https://example.com/a b',
+      'https://example.com/a\u0000b',
+      'https://example.com/\u202egpj.exe',
+      'https://@example.com/',
+      'https:example.com/a',
     ]) {
       expect([bad, isGuideUrl(bad)]).toEqual([bad, false])
       expect([bad, paths(wordCheck((w) => (w.articles[0].url = bad)))]).toEqual([bad, ['articles[0].url']])
@@ -495,6 +515,9 @@ describe('言葉（checkWord）', () => {
   it('説明の裏付けの URL は社の決まったホストの物。読んだ日は YYYY-MM-DD か null', () => {
     expect(paths(wordCheck((w) => (w.sources[0].url = 'https://example.org/n')))).toEqual(['sources[0].url'])
     expect(paths(wordCheck((w) => (w.sources[0].outlet = '一覧に無い社')))).toEqual(['sources[0].url'])
+    // 急上昇の社（信号）は、ホストが合っても裏付けにしない
+    expect(paths(wordCheck((w) => (w.sources[0].outlet = '▽▽トレンド')))).toEqual(['sources[0].url'])
+    expect(paths(wordCheck((w) => (w.sources[0].url = 'https://example.com/n\n偽の行')))).toEqual(['sources[0].url'])
     expect(paths(wordCheck((w) => (w.sources[0].readAt = null)))).toEqual([])
     expect(paths(wordCheck((w) => (w.sources[0].readAt = '2026/11/29')))).toEqual(['sources[0].readAt'])
     expect(paths(wordCheck((w) => delete (w.sources[0] as Partial<WordItem['sources'][0]>).readAt))).toEqual([

@@ -24,7 +24,14 @@ import {
 } from './ids'
 import { addDaysToDate, isJstDateTime, isPublishedAt, isYm, isYmd, RETENTION_DAYS } from './jst'
 import { countChars, RECORD_LIMITS, WORD_NORMS } from './limits'
-import { DEFAULT_OUTLETS, httpsHostOf, isAllowedSourceUrl, type OutletDirectory } from './outlets'
+import {
+  DEFAULT_OUTLETS,
+  httpsHostOf,
+  isAllowedSourceUrl,
+  isPlainHttpsUrl,
+  isTrendsPageUrl,
+  type OutletDirectory,
+} from './outlets'
 import {
   BASIS_VALUES,
   FIELD_VALUES,
@@ -181,12 +188,13 @@ export function isPlainText(s: string): boolean {
 }
 
 /**
- * 記事への道しるべの URL の形か（https: だけ・利用者の名前やポートの無い URL・ホストに点がある・500字まで。作り直しの設計の 2.5 の
- * 「道しるべの URL の決まり」。アプリのリンクの決まり（src/domain/guideLinks.ts の guideLinkUrl）と同じ形にする）
+ * 記事への道しるべの URL の形か（形のそろった https: の URL（src/domain/outlets.ts の isPlainHttpsUrl。利用者の名前の印・ポートの印・
+ * 空白・改行・制御文字・書式文字・逆斜線が無い）で、ホストに点がある・500字まで。作り直しの設計の 2.5 の「道しるべの URL の決まり」。
+ * アプリのリンクの決まり（src/domain/guideLinks.ts の guideLinkUrl）と同じ形にする）
  */
 export function isGuideUrl(url: unknown): url is string {
   if (typeof url !== 'string' || countChars(url) > RECORD_LIMITS.word.articleUrl) return false
-  return isDottedHttpsUrl(url)
+  return isPlainHttpsUrl(url) && isDottedHttpsUrl(url)
 }
 
 /**
@@ -521,8 +529,9 @@ export function checkWord(word: unknown, opts: WordCheckOptions = {}): CheckResu
       )
         c.err('trigger.term', 'rule', 'trigger.term は見出しの語と同じ時だけ書き、違う時は null にしてください')
       if (!isJstDateTime(t.at)) c.err('trigger.at', 'format', 'trigger.at は日本時間の時差つきの日時にしてください')
-      if (c.text('trigger.url', t.url, 1, L.url) && !isDottedHttpsUrl(t.url))
-        c.err('trigger.url', 'url', 'trigger.url は https: の URL にしてください')
+      // 急上昇の一覧のページの URL だけ（社の一覧の trends の社のホスト。アプリのリンクの決まり src/domain/guideLinks.ts の triggerLinkUrl と同じ）
+      if (c.text('trigger.url', t.url, 1, L.url) && !(isTrendsPageUrl(t.url, dir) && isDottedHttpsUrl(t.url)))
+        c.err('trigger.url', 'url', 'trigger.url は急上昇の一覧のページ（決まったホストの https: の URL）にしてください')
     } else if (t.kind === 'notice') {
       const outletOk = c.text('trigger.outlet', t.outlet, 1, L.outlet)
       c.text('trigger.title', t.title, 1, L.sourceTitle)

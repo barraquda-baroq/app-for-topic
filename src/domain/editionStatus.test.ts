@@ -60,6 +60,10 @@ describe('editionStatusOf（トップの状態の1行）', () => {
       text: '20:00版は作れませんでした（使用量の上限）',
     })
     expect(editionStatusOf(base({ fails: [fail('2026-11-15-20', 'bug')] }))?.text).toBe('20:00版は作れませんでした（そのほか）')
+    // 言葉の版の理由の言葉（no-sources。照合済みの言葉が数の門に届かなかった時）
+    expect(editionStatusOf(base({ fails: [fail('2026-11-15-20', 'no-sources')] }))?.text).toBe(
+      '20:00版は作れませんでした（確かめの済んだ言葉が足りない）',
+    )
     // 同期が落ち着いていなくても出す（印は端末にある）
     expect(editionStatusOf(base({ fails: [fail('2026-11-15-20')], syncSettled: false }))?.kind).toBe('failed')
     // ほかの枠の印は見ない
@@ -138,7 +142,7 @@ describe('editionStatusOf（トップの状態の1行）', () => {
     expect(editionStatusOf({ ...only, waitingId: '2026-11-15-12' })).toBeNull()
   })
 
-  it('いちばん新しい枠の版の記録があって出していない時（話題がそろわず、付いていかない前の版など）は、作れなかった・届いていないを出さない', () => {
+  it('いちばん新しい枠の版の記録があって出していない時（言葉がそろわず、付いていかない前の版など）は、作れなかった・届いていないを出さない', () => {
     expect(editionStatusOf(base({ editionIds: ['2026-11-15-12', '2026-11-15-20'], fails: [fail('2026-11-15-20')] }))).toBeNull()
   })
 })

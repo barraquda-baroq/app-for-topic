@@ -1,177 +1,220 @@
-// ［クリップ］の文（src/domain/clipText.ts。D10・docs/SPEC.md の 7.6・9.。作者の答え A。設計: 段階2の 1.14）: 作り物の鎖の1本目
-// （訂正1件・◇◇日報を××ニュースで読んだ出典）で 9. の例と同じ形の文を1字も違わずに作る・訂正なし・2件（足した順）・知らない地域と
-// ジャンル・読んだ所あり・リンクにならない URL も入る・強調と用語の印が入らない・だから何？が入らない・日付と曜日（月・年の境）。
-// 段階3で、段の頭を「出典:」に替え（Q19 のあわせて）、出典の書き方のある社は URL の行の代わりに出典の表示の行（段階3の設計の 3.4 の 4.）
+// ［クリップ］の文（src/domain/clipText.ts。作り直しの設計の 3.7。D10・docs/SPEC.md の 7.6）: ことば・読み・版・一言で・どういうもの？
+// （欄の印つき）・訂正（ある時）・出どころ（きっかけ・記事・探す・裏付け）の形を1字も違わずに作る・訂正なし・2件（足した順）・なぜ大事？と
+// いま世界では と AI の見方が入らない・決まりに外れる URL（javascript:・http:・社のホストでない）を書かない・裏付けが無い時の文・日付と曜日。
+// 中身は作り物（〇〇税・〇〇省・△△通信・https://example.com/…）。社の一覧はこのファイルの中の作り物
 import { describe, expect, it } from 'vitest'
-import { CHAIN_CORRECTION_TEXT, FAKE_TOPIC_SCENES, makeFakeMonth } from '../test/fixtures/fakeEditions'
-import { FAKE_CREDIT_OUTLETS, FAKE_OUTLETS } from '../test/fixtures/fakeOutlets'
-import { CLIP_SOURCES_HEAD, clipEditionLine, clipText } from './clipText'
-import { CREDIT_PROCESSOR, CC_BY_3_NAME, CC_BY_3_URL } from './credit'
-import { correctionsByTopic } from './editionShow'
-import { publishedAtText } from './fixedTexts'
-import { repairCorrection, repairTopic, type ShownCorrection, type ShownTopic } from './repair'
+import { CLIP_HEADS, clipEditionLine, clipHeadLine, clipText } from './clipText'
+import { CREDIT_PROCESSOR } from './credit'
+import { createOutletDirectory } from './outlets'
+import { repairWord, type ShownWord } from './repair'
 
-const month = makeFakeMonth({ until: '2026-11-15', untilSlot: '12', days: 3, seed: 'clip-text' })
-const allTopics = month.editions.flatMap((e) => e.topics)
-const shown = (id: string): ShownTopic => {
-  const r = repairTopic(
-    allTopics.find((t) => t.id === id),
-    { outlets: FAKE_OUTLETS },
-  )
-  if (r.kind !== 'ok') throw new Error(`写しにできない: ${id}`)
+const OUTLETS = createOutletDirectory({
+  outlets: [
+    { name: '▽▽トレンド', hosts: ['example.net'], credit: { form: 'trends' }, role: 'signal' },
+    { name: '〇〇省', hosts: ['example.com'], credit: { form: 'site', siteName: '〇〇省ホームページ' } },
+    { name: '□□協会', hosts: ['example.com'] },
+  ],
+  vias: [],
+})
+
+/** 作り物の言葉の記録（クリップに使う欄と、入れない欄） */
+const RAW = {
+  id: '2026-11-28-12-abcdefgh',
+  v: 2,
+  editionId: '2026-11-28-12',
+  kind: 'trend',
+  word: '〇〇税',
+  reading: 'まるまるぜい',
+  oneLine: '△△市が泊まる人から集める作り物の税。',
+  what: '〇〇税は、△△市に泊まる人が宿の代金と一緒に払う作り物の税です。',
+  why: 'なぜ大事？の文はクリップに入れない',
+  now: [{ t: 'ai', text: 'いま世界では の文はクリップに入れない' }],
+  view: { stances: [], split: null, paths: null, note: 'AI の見方の文はクリップに入れない' },
+  related: [{ termId: 't1', term: '観光', line: 'つながる言葉の行はクリップに入れない', asOf: null, aliases: [] }],
+  trigger: {
+    kind: 'trends',
+    geo: 'JP',
+    term: '〇〇税',
+    at: '2026-11-28T09:15+09:00',
+    url: 'https://example.net/trending?geo=JP',
+  },
+  articles: [
+    { title: '〇〇税の見直しが進む', outletName: '△△通信', url: 'https://example.com/news/1' },
+    { title: '外れた URL の記事', outletName: '△△通信', url: 'javascript:alert(1)' },
+  ],
+  searchQuery: '〇〇税',
+  sources: [
+    {
+      outlet: '〇〇省',
+      title: '〇〇税の見直しについて',
+      url: 'https://example.com/notice/1',
+      publishedAt: '2026-11-20',
+      publishedNote: null,
+      via: null,
+      readAt: '2026-11-28',
+    },
+    {
+      outlet: '□□協会',
+      title: '協会の資料',
+      url: 'https://example.com/doc/2',
+      publishedAt: null,
+      publishedNote: null,
+      via: null,
+      readAt: null,
+    },
+  ],
+  basis: { what: { by: 'sources', refs: [0] }, why: { by: 'ai', refs: [] } },
+  aiAsOf: '2026-05',
+  interest: [],
+  prevDate: null,
+  check: { claims: 3, fixed: 0, model: null },
+}
+
+const shown = (edit: (r: typeof RAW) => void = () => {}): ShownWord => {
+  const raw = JSON.parse(JSON.stringify(RAW)) as typeof RAW
+  edit(raw)
+  const r = repairWord(raw, { outlets: OUTLETS })
+  if (r.kind !== 'ok') throw new Error('写しにできない')
   return r.value
 }
-const correctionsOf = (topicId: string): ShownCorrection[] => {
-  const list = month.corrections.map((c) => repairCorrection(c)).flatMap((r) => (r.kind === 'ok' ? [r.value] : []))
-  return correctionsByTopic(list, [topicId]).get(topicId) ?? []
-}
+
+const Q = encodeURIComponent('〇〇税')
 
 describe('clipText（クリップの文）', () => {
-  it('段の頭は「出典:」（段階3で「元記事:」から替えた）', () => {
-    expect(CLIP_SOURCES_HEAD).toBe('出典:')
-  })
-
-  it('鎖の1本目: 見出し・版の行・空行・要約・空行・訂正・空行・出典（社「題」（…で読んだ）と URL）', () => {
-    const topic = shown(month.scenes.chain[0])
-    const corrections = correctionsOf(topic.id)
-    expect(corrections.map((c) => c.text)).toEqual([CHAIN_CORRECTION_TEXT])
-    expect(clipText(topic, corrections)).toBe(
+  it('設計 3.7 の形: 頭の行・版の行・一言で・どういうもの？（欄の印）・訂正・出どころ（きっかけ・記事・探す・裏付け）', () => {
+    expect(clipText(shown(), [{ text: '〇〇税の額を正しい額に直しました。' }], OUTLETS)).toBe(
       [
-        '〇〇市で新しい橋が開通、市は朝夕の渋滞が2割ほど減る見通しを示す',
-        '2026年11月13日（金）12:00版・国内・経済',
+        '〇〇税（まるまるぜい）',
+        '2026年11月28日（土）12:00版・きょうの話題',
         '',
-        '〇〇市が建設を進めてきた新しい橋が13日に開通し、市の中心部と東部の住宅地が1本の道で結ばれた。長さは320メートルで、歩道の幅は2メートル。市は朝夕の渋滞が2割ほど減る見通しを示した。通行料はまだ決まっていない。市は来年3月までに決めるとしている。',
+        '△△市が泊まる人から集める作り物の税。',
         '',
-        '訂正: 新しい橋の歩道の幅は 2メートルではなく 3メートルでした',
+        'どういうもの？（資料で確かめた）',
+        '〇〇税は、△△市に泊まる人が宿の代金と一緒に払う作り物の税です。',
         '',
-        '出典:',
-        '〇〇通信「〇〇市の新しい橋が開通」',
-        'https://example.com/news/2026-11-13-12/14-1',
-        '◇◇日報「新しい橋が開通 渋滞2割減の見通し」（××ニュースで読んだ）',
-        'https://example.com/via/2026-11-13-12/14-2',
+        '訂正: 〇〇税の額を正しい額に直しました。',
+        '',
+        '出どころ:',
+        'きっかけ: Google トレンドの急上昇（日本）に、11月28日 9時台に「〇〇税」が出ていました。 https://example.net/trending?geo=JP',
+        '記事: △△通信「〇〇税の見直しが進む」 https://example.com/news/1',
+        '記事: △△通信「外れた URL の記事」',
+        `探す: https://news.yahoo.co.jp/search?p=${Q} ／ https://news.google.com/search?q=${Q}&hl=ja&gl=JP&ceid=JP:ja`,
+        `裏付け: 出典：〇〇省ホームページ（https://example.com/notice/1）を加工して作成（加工: ${CREDIT_PROCESSOR}）`,
+        '裏付け: □□協会「協会の資料」 https://example.com/doc/2',
       ].join('\n'),
     )
   })
 
-  it('訂正が無い時は訂正の段を書かない', () => {
-    const topic = shown(month.scenes.chain[1])
-    const text = clipText(topic, correctionsOf(topic.id))
-    expect(text).not.toContain('訂正:')
-    expect(text.split('\n\n').map((b) => b.split('\n')[0])).toEqual([topic.headline, topic.summary, CLIP_SOURCES_HEAD])
-  })
-
-  it('訂正2件は足した順（2件目が1件目を正す時もそのまま並べる）', () => {
-    const topic = shown(month.scenes.corrections.twice)
-    const corrections = correctionsOf(topic.id)
-    expect(corrections).toHaveLength(2)
-    const blocks = clipText(topic, corrections).split('\n\n')
-    expect(blocks[2]).toBe(corrections.map((c) => `訂正: ${c.text}`).join('\n'))
-    expect(blocks[2].split('\n')[1]).toContain('先の訂正は誤りで')
-  })
-
-  it('知らない地域・ジャンルはその語を書かない。リンクにならない URL（一覧に無い社のホスト）も入れる', () => {
-    const topic = shown(month.editions[month.editions.length - 1].scenes.newerValues)
-    expect(topic.genre).toBe('novel')
-    expect(clipEditionLine(topic)).toBe('2026年11月15日（日）12:00版・国内')
-    expect(clipEditionLine({ ...topic, region: 'asia', genre: 'politics' })).toBe('2026年11月15日（日）12:00版・政治')
-    expect(clipEditionLine({ ...topic, region: 'asia' })).toBe('2026年11月15日（日）12:00版')
-    const unlinked = topic.sources.filter((s) => s.link === null)
-    expect(unlinked.length).toBeGreaterThan(0)
-    for (const s of unlinked) expect(clipText(topic)).toContain(`\n${s.url}`)
-  })
-
-  it('https: でない URL・読めない URL は書かない。読んだ所の無い出典は括弧を書かない', () => {
-    const topic = shown(month.scenes.chain[0])
-    const text = clipText({
-      ...topic,
-      sources: [
-        { outlet: '〇〇通信', title: '題1', url: 'http://example.com/a', via: null },
-        { outlet: '△△新聞', title: '題2', url: 'javascript:alert(1)', via: null },
-        { outlet: '□□放送', title: '題3', url: 'https://example.com/c', via: null },
-      ],
-    })
-    expect(text.split('\n\n').at(-1)).toBe(
-      ['出典:', '〇〇通信「題1」', '△△新聞「題2」', '□□放送「題3」', 'https://example.com/c'].join('\n'),
-    )
-  })
-
-  it('出典の書き方のある社は、URL の行の代わりに出典の表示の行（URL を含む）。credit の無い社は今のまま URL の行', () => {
-    const topic = shown(month.scenes.chain[0])
-    const P = CREDIT_PROCESSOR
-    const sources = [
-      { outlet: FAKE_CREDIT_OUTLETS.site, title: '作り物の発表1', url: 'https://example.com/p/1', via: null },
-      { outlet: FAKE_CREDIT_OUTLETS.title, title: '作り物の発表2', url: 'https://example.com/p/2', via: null },
-      {
-        outlet: FAKE_CREDIT_OUTLETS.ccBy,
-        title: '作り物の記事',
-        url: 'https://example.com/p/3',
-        via: null,
-        author: 'FAKE_作り物の著者',
-      },
-      { outlet: '〇〇通信', title: '題4', url: 'https://example.com/p/4', via: null },
-    ]
-    const text = clipText({ ...topic, sources }, [], FAKE_OUTLETS)
-    expect(text.split('\n\n').at(-1)).toBe(
-      [
-        '出典:',
-        '〇〇省「作り物の発表1」',
-        `出典：〇〇省ホームページ（https://example.com/p/1）を加工して作成（加工: ${P}）`,
-        '△△庁「作り物の発表2」',
-        `出典：「作り物の発表2」（△△庁）（https://example.com/p/2）を加工して作成（加工: ${P}）`,
-        '□□ボイス「作り物の記事」',
-        `出典：□□ボイス「作り物の記事」（著者: FAKE_作り物の著者）（https://example.com/p/3）、${CC_BY_3_NAME}（${CC_BY_3_URL}）。${P}が要約・翻訳した`,
-        '〇〇通信「題4」',
-        'https://example.com/p/4',
-      ].join('\n'),
-    )
-    // 一覧を渡さなければ、ふだんの一覧で引く（作り物の社には出典の書き方が無いので、URL の行のまま）
-    expect(
-      clipText({ ...topic, sources })
-        .split('\n\n')
-        .at(-1)
-        ?.split('\n')[2],
-    ).toBe('https://example.com/p/1')
-  })
-
-  it('強調・用語の印は付けない。だから何？・当事者・見解・経緯・出典の日時は入れない', () => {
-    const topic = shown(month.scenes.chain[0])
-    const text = clipText(topic, correctionsOf(topic.id))
-    expect(Object.keys(topic.emphasis).length).toBeGreaterThan(0)
-    expect(text).not.toMatch(/[*_<>]/)
-    for (const s of [
-      topic.soWhat.life,
-      topic.soWhat.whyNews,
-      topic.stakeholders[0].claim,
-      topic.view?.kind === 'opposed' ? topic.view.aiView : null,
-      topic.timeline[0].text,
-      topic.terms[0].explanation,
-      '+09:00',
-      // 出典の日時（時刻のある物。日付だけの物は版の行と同じ字になる）
-      ...topic.sources.map((src) => publishedAtText(src.publishedAt)).filter((x) => x?.includes(':')),
+  it('訂正が無い時は訂正の段を書かない。訂正2件は足した順', () => {
+    const blocks = clipText(shown(), [], OUTLETS).split('\n\n')
+    expect(blocks.map((b) => b.split('\n')[0])).toEqual([
+      '〇〇税（まるまるぜい）',
+      '△△市が泊まる人から集める作り物の税。',
+      'どういうもの？（資料で確かめた）',
+      CLIP_HEADS.sources,
     ])
-      if (s) expect([s, text.includes(s)]).toEqual([s, false])
+    const two = clipText(shown(), [{ text: '1件目' }, { text: '先の訂正は誤りで、2件目' }], OUTLETS).split('\n\n')
+    expect(two[3]).toBe('訂正: 1件目\n訂正: 先の訂正は誤りで、2件目')
   })
 
-  it('版の行の日付と曜日（月・年の境）・20:00版', () => {
-    const topic = shown(month.scenes.chain[0])
-    const line = (editionId: string) => clipEditionLine({ ...topic, editionId })
-    expect(line('2026-11-30-20')).toBe('2026年11月30日（月）20:00版・国内・経済')
-    expect(line('2026-12-01-12')).toBe('2026年12月1日（火）12:00版・国内・経済')
-    expect(line('2026-12-31-20')).toBe('2026年12月31日（木）20:00版・国内・経済')
-    expect(line('2027-01-01-12')).toBe('2027年1月1日（金）12:00版・国内・経済')
-    expect(line('broken')).toBe('国内・経済')
+  it('なぜ大事？・いま世界では・AI の見方・つながる言葉は入れない', () => {
+    const text = clipText(shown(), [], OUTLETS)
+    expect(text).not.toContain('クリップに入れない')
+    expect(text.endsWith('\n')).toBe(false)
   })
 
-  it('作り物のどの話題でも、見出しで始まり、出典の段で終わる（行の終わりは \\n）', () => {
-    for (const ed of month.editions)
-      for (const raw of ed.topics) {
-        const topic = shown(raw.id)
-        const text = clipText(topic, correctionsOf(topic.id))
-        expect(text.startsWith(`${topic.headline}\n`)).toBe(true)
-        expect(text).not.toContain('\r')
-        expect(text.endsWith('\n')).toBe(false)
-        expect(text.split('\n\n').at(-1)?.split('\n')[0]).toBe(CLIP_SOURCES_HEAD)
+  it('欄の印は basis から（AI の知識の時は時点つき）', () => {
+    const ai = shown((r) => (r.basis.what = { by: 'ai', refs: [] }))
+    expect(clipText(ai, [], OUTLETS).split('\n\n')[2].split('\n')[0]).toBe('どういうもの？（AI の知識（2026年5月ごろまで））')
+    const mixed = shown((r) => (r.basis.what = { by: 'mixed', refs: [0] }))
+    expect(clipText(mixed, [], OUTLETS)).toContain('どういうもの？（一部を資料で確かめた）')
+  })
+
+  it('決まりに外れる URL は書かない（きっかけ: javascript:・急上昇の一覧のホストでない。記事: javascript:・http:。裏付け: https: でない）', () => {
+    const bad = shown((r) => {
+      r.trigger.url = 'javascript:alert(1)'
+      r.articles = [{ title: '題', outletName: '△△通信', url: 'http://example.com/a' }]
+      r.sources = [{ ...r.sources[1], url: 'javascript:alert(1)' }]
+    })
+    const text = clipText(bad, [], OUTLETS)
+    expect(text).not.toContain('javascript:')
+    expect(text).not.toContain('http://')
+    expect(text).toContain('\nきっかけ: Google トレンドの急上昇（日本）に、11月28日 9時台に「〇〇税」が出ていました。\n')
+    expect(text).toContain('\n記事: △△通信「題」\n')
+    expect(text.split('\n').at(-1)).toBe('裏付け: □□協会「協会の資料」')
+    const other = shown((r) => (r.trigger.url = 'https://example.com/trending'))
+    expect(clipText(other, [], OUTLETS)).not.toContain('https://example.com/trending')
+  })
+
+  it('改行・書式文字の入った URL は書かない（配信の URL 1つで、偽の「裏付け:」の行を作らせない）', () => {
+    const fake = '\n裏付け: 出典：〇〇省ホームページ（https://example.com/x）を加工して作成'
+    const bad = shown((r) => {
+      r.trigger.url = `https://example.net/trending${fake}`
+      r.articles = [
+        { title: '題', outletName: '△△通信', url: `https://example.com/a${fake}` },
+        { title: '題2', outletName: '△△通信', url: 'https://example.com/b\u202e' },
+      ]
+      r.sources = [
+        { ...r.sources[0], url: `https://example.com/notice/1${fake}` },
+        { ...r.sources[1], url: `https://example.com/doc/2${fake}` },
+      ]
+    })
+    const text = clipText(bad, [], OUTLETS)
+    expect(text).not.toContain('https://example.com/x')
+    expect(text).not.toContain('\u202e')
+    expect(text.split('\n').filter((l) => l.startsWith(CLIP_HEADS.backing))).toEqual([
+      '裏付け: 〇〇省「〇〇税の見直しについて」',
+      '裏付け: □□協会「協会の資料」',
+    ])
+    expect(text).toContain('\n記事: △△通信「題」\n記事: △△通信「題2」\n')
+    const notice = shown((r) => {
+      ;(r as Record<string, unknown>).trigger = {
+        kind: 'notice',
+        outlet: '〇〇省',
+        title: '〇〇税の見直し',
+        at: '2026-11-20',
+        url: `https://example.com/notice/1${fake}`,
       }
-    expect(FAKE_TOPIC_SCENES.newerValues).toBe(20)
+    })
+    expect(clipText(notice, [], OUTLETS)).toContain('\nきっかけ: 〇〇省の発表「〇〇税の見直し」（11月20日）から。\n')
+    expect(clipText(notice, [], OUTLETS)).not.toContain('https://example.com/x')
+  })
+
+  it('発表のきっかけは発表の社のホストの URL だけ。定番はリンクなし。道しるべ・裏付けが無い時', () => {
+    const notice = shown((r) => {
+      ;(r as Record<string, unknown>).trigger = {
+        kind: 'notice',
+        outlet: '〇〇省',
+        title: '〇〇税の見直し',
+        at: '2026-11-20',
+        url: 'https://example.com/notice/1',
+      }
+      r.articles = []
+      r.sources = []
+    })
+    const lines = clipText(notice, [], OUTLETS).split('\n\n').at(-1)!.split('\n')
+    expect(lines).toEqual([
+      '出どころ:',
+      'きっかけ: 〇〇省の発表「〇〇税の見直し」（11月20日）から。 https://example.com/notice/1',
+      `探す: https://news.yahoo.co.jp/search?p=${Q} ／ https://news.google.com/search?q=${Q}&hl=ja&gl=JP&ceid=JP:ja`,
+      '裏付け: 資料で確かめた所はありません。',
+    ])
+    const staple = shown((r) => ((r as Record<string, unknown>).trigger = { kind: 'staple', via: 'field', from: null }))
+    expect(clipText(staple, [], OUTLETS)).toContain('\nきっかけ: 知っておきたい定番の言葉として選びました。\n')
+  })
+
+  it('探す語は searchQuery（同じ表記で別の物が多い語は足した語つき）', () => {
+    const q = shown((r) => (r.searchQuery = '〇〇税（法律）'))
+    expect(clipText(q, [], OUTLETS)).toContain(`search?p=${encodeURIComponent('〇〇税（法律）')}`)
+  })
+
+  it('頭の行（読みの無い時は ことば だけ）・版の行（日付と曜日・20:00版・定番・分からない所は書かない）', () => {
+    expect(clipHeadLine({ word: '〇〇税', reading: '' })).toBe('〇〇税')
+    expect(clipEditionLine({ editionId: '2026-12-31-20', kind: 'staple' })).toBe(
+      '2026年12月31日（木）20:00版・知っておきたい言葉',
+    )
+    expect(clipEditionLine({ editionId: '2027-01-01-12', kind: 'trend' })).toBe('2027年1月1日（金）12:00版・きょうの話題')
+    expect(clipEditionLine({ editionId: '2026-11-28-12', kind: 'news' })).toBe('2026年11月28日（土）12:00版')
+    expect(clipEditionLine({ editionId: 'bad', kind: 'trend' })).toBe('きょうの話題')
   })
 })

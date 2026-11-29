@@ -1,72 +1,100 @@
-// 照合の直す所を下書きの入力に当てる（段階3。段階3の設計の 1.5 の「照合の直す所の形」。15.3 の減らす案 3）。照合の係は全文を書き直さず、
+// 照合の直す所を言葉の下書きの入力に当てる（段階3の設計の 1.5 の「照合の直す所の形」・作り直しの設計の 4.4）。照合の係は全文を書き直さず、
 // 直す所（src/domain/input.ts の DraftPatch）だけを返し、コネクタがここで入力（組み立ての前）に当ててから組み立て直す（src/domain/assemble.ts）。
 // - 全部当たらなければ何も当てない（1つでも当たらない・形が違う物があれば、入力はそのままで、訳を返す）
+// - 直してよい欄は、言葉の欄の道の決まった形だけ（PATCH_PATHS）。見出しの語の指し方（word.termId・word.new.key）・順位・種類（kind は
+//   きっかけで決まる）・拾ったきっかけ（trigger）は替えない（選ぶ係の決めた事。外す時は reject）
 // - find は、その欄の文に1回だけ出る物（0回・2回以上は断る）
-// - 並びの番号は、当てる前の入力の番号（消す物は最後にまとめて消すので、前の要素を消しても後ろの番号はずれない）。消す要素を直す物は断る
-// - stakeholders.n.claim を null にすると、決まり（docs/SPEC.md の 7.1）どおり stance を 'unknown'、stanceNote・reason を null にし、
-//   その主張の強調も外す
-// - 文を直した欄で、文に無くなった強調の語句は外して返す。外した結果、AI の見解と対立見解の強調の数が違えば、何も当てずに断る
-// - 用語の説明（terms.n.explanation・asOf・aliases）を直すと、辞書の語なら「新しい説明（rev ＋1）」の指し方に替わる（下書きの中の新しい語・
-//   新しい説明なら、その文を直す）
-// fixed = 中身を変えた直す所の数（強調の入れ替えは数えない）。why は直した訳の種類ごとの数（回の中で数え、版の答えと報告に出す）。
-import {
-  INPUT_EMPHASIS_FIELDS,
-  PATCH_WHY_VALUES,
-  PATCHES_MAX,
-  type DraftPatch,
-  type PatchWhy,
-  type TermRefInput,
-  type TopicDraftInput,
-} from './input'
-import type { TermEntry } from './types'
+// - 並びの番号は、当てる前の入力の番号（消す物は最後にまとめて消すので、前の要素を消しても後ろの番号はずれない）。消す要素を直す物は断る。
+//   要素を消す並び（とその親）を、同じ回に set で丸ごと替える物も断る（消す番号は当てる前の並びの番号なので、替えた後の並びに当たらない）
+// - いま世界では の文の種類（now.n.t）は 'ai'（checked → ai。資料で確かめられなかった）と 'point' にだけできる。'checked' にする道は無い
+//   （ai の文に refs の欄が無く、無い欄は足さないので、組み立てで必ず断られる）。文の無い所（point）は 'ai' にできない
+// - つながる言葉の一行（related.n.line）は、辞書に無い語（new）の時は related.n.new.line を直す
+// - 立場（view.stances.n）を消すと、その立場の進む先（paths）も消し、ほかの進む先の stance の番号を詰める（paths の stance は当てる前の
+//   入力の番号で書く）
+// - 裏付け（backing.n）を消すと、その控えを指す refs（now.n.refs・view.stances.n.refs・basis.*.refs）も外す（refs は控えの ref の文字なので）
+// fixed = 中身を変えた直す所の数。why は直した訳の種類ごとの数（回の中で数え、版の答えと報告に出す）。誤りの文は欄の道と数だけで、
+// 欄の値・find の文を引かない（作り直しの設計の 1.5 の 18。誤りの文に値を出さない）。
+// 段階2までの強調の入れ替え（emphasis）・確かめられなかった点を足す（add）・用語の説明を新しくする（revise）は、言葉の形に欄が無いので消した
+import { PATCH_WHY_VALUES, PATCHES_MAX, type DraftPatch, type PatchWhy, type WordDraftInput } from './input'
+import { BASIS_VALUES, FIELD_VALUES, LEAN_VALUES, WORD_SUBJECT_VALUES } from './types'
 import type { Problem } from './validate'
-
-export interface PatchOptions {
-  /** 辞書の語を引く（terms.n が termId か表記で指す辞書の語の説明を直す時に、今の説明を写すため） */
-  termEntry?: (ref: TermRefInput) => TermEntry | null
-}
 
 export interface PatchResult {
   /** 全部当たったか（false の時、input は当てる前のまま） */
   ok: boolean
-  input: TopicDraftInput
+  input: WordDraftInput
   errors: Problem[]
-  /** 中身を変えた直す所の数（強調の入れ替えは数えない） */
+  /** 中身を変えた直す所の数 */
   fixed: number
   /** 直した訳の種類ごとの数 */
   why: Partial<Record<PatchWhy, number>>
-  /** 文を直したので外した強調の語句（入力の欄の道と語句） */
-  droppedEmphasis: { path: string; phrase: string }[]
 }
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
-/** 直してよい入力の欄の頭（出典は消すだけ。資料の控えから書くので、ref・社を替えない） */
-const TOP_KEYS = new Set([
-  'rank',
-  'rankReason',
-  'region',
-  'genre',
-  'major',
-  'headline',
-  'summary',
-  'conclusion',
-  'soWhat',
-  'stakeholders',
-  'view',
-  'timeline',
-  'followUp',
-  'terms',
-  'sources',
-  'unverified',
-])
+const N = '(?:0|[1-9][0-9]*)'
+const re = (s: string) => new RegExp(`^${s.replaceAll('N', N)}$`)
 
-/** set で文字の並びを丸ごと替えられる欄（確かめられなかった点と、下書きの中の語・新しい説明の別名） */
-const STRING_LIST_PATH = /^(unverified|terms\.(0|[1-9][0-9]*)\.(new|revise)\.aliases)$/
-/** set で足してよい、入力に無くてよい欄（辞書の語の、この話題での表記） */
-const TERM_SURFACE_PATH = /^terms\.(0|[1-9][0-9]*)\.term$/
+/** find/to と、文を丸ごと入れ替える set で直せる文の欄 */
+const TEXT_PATHS = [
+  re('(?:oneLine|what|why|reading|searchExtra)'),
+  re('now\\.N\\.text'),
+  re('view\\.(?:split|note)'),
+  re('view\\.stances\\.N\\.(?:name|text)'),
+  re('view\\.paths\\.N\\.(?:gain|cost)'),
+  re('related\\.N\\.(?:line|new\\.term|new\\.line)'),
+  re('word\\.new\\.(?:term|reading)'),
+]
+
+/** set で決まった値にする欄（入れてよい値の並び） */
+const VALUE_PATHS: [RegExp, readonly string[]][] = [
+  [re('subject'), WORD_SUBJECT_VALUES],
+  [re('field'), FIELD_VALUES],
+  [re('basis\\.(?:what|why)\\.by'), BASIS_VALUES],
+  // checked にはできない（refs の欄を足せないので）。point にするのは now.n に { t: 'point' } を set する形でもよい
+  [re('now\\.N\\.t'), ['ai', 'point']],
+  [re('view\\.stances\\.N\\.lean'), LEAN_VALUES],
+]
+
+/** set で null にもできる欄（文か null） */
+const NULLABLE_PATHS = [re('(?:asOf|searchExtra)'), re('view\\.(?:split|note)'), re('word\\.new\\.asOf')]
+
+/** set で null だけにできる欄（立場が無くなった時の進む先） */
+const NULL_ONLY_PATHS = [re('view\\.paths')]
+
+/** set で真偽にする欄 */
+const BOOL_PATHS = [re('aiIsParty')]
+
+/** set で文字の並びを丸ごと替えられる欄（控えの ref の並びと、辞書に無い語の別名） */
+const STRING_LIST_PATHS = [
+  re('backing'),
+  re('now\\.N\\.refs'),
+  re('view\\.stances\\.N\\.refs'),
+  re('basis\\.(?:what|why)\\.refs'),
+  re('word\\.new\\.aliases'),
+  re('related\\.N\\.new\\.aliases'),
+]
+
+/** set で { t: 'point' } にできる欄（いま世界では の文を決まった文に替える） */
+const POINT_PATHS = [re('now\\.N')]
+
+/** remove で消せる並びの要素 */
+const REMOVE_PATHS = [
+  re('now\\.N'),
+  re('view\\.stances\\.N'),
+  re('view\\.paths\\.N'),
+  re('related\\.N'),
+  re('backing\\.N'),
+  re('now\\.N\\.refs\\.N'),
+  re('view\\.stances\\.N\\.refs\\.N'),
+  re('basis\\.(?:what|why)\\.refs\\.N'),
+  re('word\\.new\\.aliases\\.N'),
+  re('related\\.N\\.new\\.aliases\\.N'),
+]
+
+const matches = (list: readonly RegExp[], path: string) => list.some((r) => r.test(path))
 
 /** 欄の文に、語句が何回出るか（重ならずに数える） */
 function occurrences(text: string, find: string): number {
@@ -104,108 +132,28 @@ function setAt(p: { parent: Obj | unknown[]; key: string | number }, v: unknown)
   else (p.parent as Obj)[p.key as string] = v
 }
 
-/** set で入れてよい値（決まった値・文・数・真偽・null・文字の並び（別名）） */
-const isSettable = (v: unknown): boolean =>
-  v === null ||
-  typeof v === 'string' ||
-  typeof v === 'boolean' ||
-  (typeof v === 'number' && Number.isFinite(v)) ||
-  (Array.isArray(v) && v.every((x) => typeof x === 'string'))
-
-/** 強調の欄（入力の欄の道 → 強調の語句の並びと、その欄の文） */
-interface EmphasisSlot {
-  get(): string[] | undefined
-  set(v: string[] | undefined): void
-  text(): string | null
-}
-
-/** 強調の欄を、記録の鍵（'summary'・'stakeholders.2.claim'）か入力の道（'stakeholders.2.claimEmphasis'・'emphasis.summary'）で引く */
-function emphasisSlot(draft: TopicDraftInput, path: string): { key: string; slot: EmphasisSlot } | null {
-  const p = path.replace(/^emphasis\./, '')
-  const s = /^stakeholders\.(0|[1-9][0-9]*)\.(?:claim|claimEmphasis)$/.exec(p)
-  if (s) {
-    const el = draft.stakeholders[Number(s[1])]
-    if (!el) return null
-    return {
-      key: `stakeholders.${s[1]}.claimEmphasis`,
-      slot: {
-        get: () => el.claimEmphasis,
-        set: (v) => (v === undefined ? delete el.claimEmphasis : (el.claimEmphasis = v)),
-        text: () => (typeof el.claim === 'string' ? el.claim : null),
-      },
-    }
-  }
-  const t = /^timeline\.(0|[1-9][0-9]*)\.(?:text|emphasis)$/.exec(p)
-  if (t) {
-    const el = draft.timeline[Number(t[1])]
-    if (!el) return null
-    return {
-      key: `timeline.${t[1]}.emphasis`,
-      slot: {
-        get: () => el.emphasis,
-        set: (v) => (v === undefined ? delete el.emphasis : (el.emphasis = v)),
-        text: () => (typeof el.text === 'string' ? el.text : null),
-      },
-    }
-  }
-  if (!(INPUT_EMPHASIS_FIELDS as readonly string[]).includes(p)) return null
-  const field = p as (typeof INPUT_EMPHASIS_FIELDS)[number]
-  const text = (): string | null => {
-    const [head, tail] = field.split('.') as [string, string | undefined]
-    if (head === 'summary') return draft.summary
-    if (head === 'conclusion') return draft.conclusion.note
-    if (head === 'soWhat') return draft.soWhat[tail as keyof TopicDraftInput['soWhat']]
-    if (head === 'view') return draft.view.kind === 'opposed' ? ((draft.view as Obj)[tail as string] as string) : null
-    return draft.followUp ? draft.followUp.whatsNew : null
-  }
-  return {
-    key: `emphasis.${field}`,
-    slot: {
-      get: () => draft.emphasis?.[field],
-      set: (v) => {
-        if (v === undefined) {
-          if (draft.emphasis) delete draft.emphasis[field]
-        } else (draft.emphasis ??= {})[field] = v
-      },
-      text: () => {
-        const v = text()
-        return typeof v === 'string' ? v : null
-      },
-    },
-  }
-}
-
-/** 強調の欄の全部（記録の欄の道の順） */
-function allEmphasisSlots(draft: TopicDraftInput): { key: string; slot: EmphasisSlot }[] {
-  const paths = [
-    ...INPUT_EMPHASIS_FIELDS.slice(0, 6),
-    ...draft.stakeholders.map((_, i) => `stakeholders.${i}.claim`),
-    ...INPUT_EMPHASIS_FIELDS.slice(6, 8),
-    ...draft.timeline.map((_, i) => `timeline.${i}.text`),
-    INPUT_EMPHASIS_FIELDS[8],
-  ]
-  return paths.flatMap((p) => emphasisSlot(draft, p) ?? [])
-}
-
-/** 文を直した欄の、強調の欄の鍵（直した欄の道から） */
-function emphasisKeyOfTextPath(path: string): string | null {
-  if ((INPUT_EMPHASIS_FIELDS as readonly string[]).includes(path)) return `emphasis.${path}`
-  const s = /^stakeholders\.(\d+)\.claim$/.exec(path)
-  if (s) return `stakeholders.${s[1]}.claimEmphasis`
-  const t = /^timeline\.(\d+)\.text$/.exec(path)
-  if (t) return `timeline.${t[1]}.emphasis`
-  return null
+/** set で入れる値が、その欄に入れてよい値か（だめなら訳の文） */
+function setProblem(path: string, value: unknown, cur: unknown): string | null {
+  for (const [r, values] of VALUE_PATHS)
+    if (r.test(path))
+      return typeof value === 'string' && values.includes(value) ? null : `${values.join('・')} のどれかにしてください`
+  if (matches(NULL_ONLY_PATHS, path)) return value === null ? null : 'null だけにできます'
+  if (matches(BOOL_PATHS, path)) return typeof value === 'boolean' ? null : 'true か false にしてください'
+  if (matches(STRING_LIST_PATHS, path))
+    return Array.isArray(value) && value.every((x) => typeof x === 'string') ? null : '文字の並びにしてください'
+  if (matches(POINT_PATHS, path))
+    return isObj(value) && value.t === 'point' && Object.keys(value).length === 1 ? null : "{ t: 'point' } だけにできます"
+  if (matches(NULLABLE_PATHS, path)) return value === null || typeof value === 'string' ? null : '文か null にしてください'
+  if (matches(TEXT_PATHS, path)) return typeof value === 'string' && typeof cur === 'string' ? null : '文の欄は文にしてください'
+  return '直せる欄ではありません'
 }
 
 /** 照合の直す所を入力に当てる（入力は変えない。全部当たらなければ何も当てない） */
-export function applyPatches(input: TopicDraftInput, patches: readonly DraftPatch[], opts: PatchOptions = {}): PatchResult {
+export function applyPatches(input: WordDraftInput, patches: readonly DraftPatch[]): PatchResult {
   const errors: Problem[] = []
   const draft = clone(input)
   const root = draft as unknown as Obj
   const removes = new Map<string, Set<number>>()
-  const adds: string[] = []
-  const touched = new Set<string>()
-  const emphasisSet = new Set<string>()
   const why: Partial<Record<PatchWhy, number>> = {}
   let fixed = 0
   const fail = (j: number, path: string, code: string, message: string) =>
@@ -223,208 +171,134 @@ export function applyPatches(input: TopicDraftInput, patches: readonly DraftPatc
     return false
   }
 
-  /** 用語の欄を直す道を、下書きの中の新しい語・新しい説明の欄の道にする（辞書の語は新しい説明の指し方に替える） */
-  const termPath = (j: number, path: string, segs: (string | number)[]): (string | number)[] | null => {
-    if (segs[0] !== 'terms' || typeof segs[1] !== 'number' || segs.length !== 3) return segs
-    const i = segs[1]
-    const field = segs[2]
-    const ref = draft.terms[i] as TermRefInput | undefined
-    if (!ref || typeof field !== 'string') return segs
-    if ('new' in ref) return ['terms', i, 'new', field]
-    if ('revise' in ref) {
-      if (field === 'explanation' || field === 'asOf' || field === 'aliases') {
-        if (field === 'aliases' && ref.revise.aliases === undefined) {
-          const e = opts.termEntry?.({ termId: ref.termId })
-          if (!e) return (fail(j, path, 'term', '辞書の語を引けません（別名を直せません）'), null)
-          ref.revise.aliases = [...e.aliases]
-        }
-        return ['terms', i, 'revise', field]
-      }
-      return segs
-    }
-    if (field === 'explanation' || field === 'asOf' || field === 'aliases') {
-      const e = opts.termEntry?.(ref)
-      if (!e) return (fail(j, path, 'term', '辞書の語を引けません（説明を直せません）'), null)
-      draft.terms[i] = {
-        termId: e.termId,
-        revise: { explanation: e.explanation, asOf: e.asOf, ...(field === 'aliases' ? { aliases: [...e.aliases] } : {}) },
-      }
-      return ['terms', i, 'revise', field]
-    }
-    return segs
+  /** つながる言葉の一行の道を、辞書に無い語の時は new の中の道にする */
+  const relatedPath = (path: string): string => {
+    const m = /^related\.(\d+)\.line$/.exec(path)
+    if (!m) return path
+    const el = draft.related[Number(m[1])] as Obj | undefined
+    return isObj(el) && isObj(el.new) ? `related.${m[1]}.new.line` : path
   }
 
   const count = (w: PatchWhy) => {
     fixed += 1
     why[w] = (why[w] ?? 0) + 1
   }
-  /** 直す所の欄の道と、訳（emphasis 以外は要る） */
+  /** 直す所の欄の道と訳 */
   const head = (patch: DraftPatch, j: number): { p: Obj; path: string } | null => {
-    const p = patch as Obj
+    const p = patch as unknown as Obj
+    if (!isObj(p)) return (fail(j, '', 'kind', 'find/to・set・remove のどれかにしてください'), null)
     const path = typeof p.path === 'string' ? p.path.trim() : ''
-    if (!path) return (fail(j, String(p.path), 'path', '欄の道がありません'), null)
-    if (!('emphasis' in p) && !(PATCH_WHY_VALUES as readonly string[]).includes(p.why as string))
+    if (!path) return (fail(j, '', 'path', '欄の道がありません'), null)
+    if (!(PATCH_WHY_VALUES as readonly string[]).includes(p.why as string))
       return (fail(j, path, 'why', `直した訳（why）は ${PATCH_WHY_VALUES.join('・')} のどれかにしてください`), null)
     return { p, path }
   }
 
-  // 1回目: 消す物を先に集める（並びの番号は当てる前の入力の番号。消す要素を直す物は、直す所の順に関わらず断る）
+  // 1回目: 消す物を先に集める（並びの番号は当てる前の入力の番号。消す要素を直す物・消す要素の中を消す物は、直す所の順に関わらず断る）
+  const removed: { j: number; path: string; segs: (string | number)[] }[] = []
   patches.forEach((patch, j) => {
-    if (!('remove' in (patch as Obj))) return
+    if (!isObj(patch) || !('remove' in patch)) return
     const h = head(patch, j)
     if (!h) return
     const { p, path } = h
-    const segs = segmentsOf(path)
     if (p.remove !== true) return fail(j, path, 'value', 'remove は true にしてください')
-    if (!TOP_KEYS.has(String(segs[0]))) return fail(j, path, 'path', '直せる欄ではありません')
-    const idx = segs[segs.length - 1]
+    if (!matches(REMOVE_PATHS, path)) return fail(j, path, 'path', '消せる並びの要素ではありません')
+    const segs = segmentsOf(path)
     const at = locate(root, segs)
-    if (typeof idx !== 'number' || !at || !Array.isArray(at.parent))
-      return fail(j, path, 'path', '消せるのは並びの要素だけです（例 timeline.3・stakeholders.2・terms.5・sources.1）')
-    if (insideRemoved(segs.slice(0, -1))) return fail(j, path, 'conflict', '消す要素の中は消せません')
+    if (!at || !Array.isArray(at.parent)) return fail(j, path, 'path', '欄がありません')
     const listPath = segs.slice(0, -1).join('.')
+    const idx = segs[segs.length - 1] as number
     const set = removes.get(listPath) ?? new Set<number>()
     if (set.has(idx)) return fail(j, path, 'conflict', '同じ要素を2回消しています')
     set.add(idx)
     removes.set(listPath, set)
+    removed.push({ j, path, segs })
     count(p.why as PatchWhy)
   })
+  for (const r of removed) if (insideRemoved(r.segs.slice(0, -1))) fail(r.j, r.path, 'conflict', '消す要素の中は消せません')
 
   // 2回目: ほかの直す所を、並びの順に当てる
   patches.forEach((patch, j) => {
-    if ('remove' in (patch as Obj)) return
+    if (isObj(patch) && 'remove' in patch) return
     const h = head(patch, j)
     if (!h) return
-    const { p, path } = h
-    if ('emphasis' in p) {
-      if (!Array.isArray(p.emphasis) || p.emphasis.some((x) => typeof x !== 'string'))
-        return fail(j, path, 'value', '強調は語句の並びにしてください')
-      if (insideRemoved(segmentsOf(path))) return fail(j, path, 'conflict', '消す要素の強調は直せません')
-      const found = emphasisSlot(draft, path)
-      if (!found) return fail(j, path, 'path', '強調を付けられる欄ではありません')
-      found.slot.set(p.emphasis.length ? [...(p.emphasis as string[])] : undefined)
-      emphasisSet.add(found.key)
-      return
-    }
-    let segs = segmentsOf(path)
-    if (!TOP_KEYS.has(String(segs[0]))) return fail(j, path, 'path', '直せる欄ではありません')
-    if (segs[0] === 'sources')
-      return fail(j, path, 'path', '出典は消すだけにしてください（資料の控えから書くので、ref・社は替えません）')
-    if (insideRemoved(segs)) return fail(j, path, 'conflict', '消す要素の中は直せません')
-
-    if ('add' in p) {
-      if (path !== 'unverified') return fail(j, path, 'path', "足せるのは 'unverified'（確かめられなかった点）だけです")
-      if (typeof p.add !== 'string' || !p.add.trim()) return fail(j, path, 'value', '足す文がありません')
-      adds.push(p.add)
-    } else if ('find' in p || 'set' in p) {
-      const mapped = termPath(j, path, segs)
-      if (!mapped) return
-      segs = mapped
+    const { p } = h
+    const path = relatedPath(h.path)
+    const segs = segmentsOf(path)
+    if (insideRemoved(segs)) return fail(j, h.path, 'conflict', '消す要素の中は直せません')
+    if ('find' in p) {
+      if (!matches(TEXT_PATHS, path)) return fail(j, h.path, 'path', 'find/to で直せる文の欄ではありません')
       const at = locate(root, segs)
-      if (!at) return fail(j, path, 'path', '欄がありません')
+      const cur = at ? getAt(at) : undefined
+      if (!at || typeof cur !== 'string') return fail(j, h.path, 'path', '文の欄がありません')
+      if (typeof p.find !== 'string' || !p.find) return fail(j, h.path, 'value', 'find が空です')
+      if (typeof p.to !== 'string') return fail(j, h.path, 'value', 'to は文にしてください')
+      const n = occurrences(cur, p.find)
+      if (n !== 1)
+        return fail(
+          j,
+          h.path,
+          n === 0 ? 'not-found' : 'ambiguous',
+          n === 0 ? 'find の語句が欄の文にありません' : `find の語句が欄の文に${n}回出ます（1回だけ出る長さにしてください）`,
+        )
+      setAt(
+        at,
+        cur.replace(p.find, () => p.to as string),
+      )
+    } else if ('set' in p) {
+      const at = locate(root, segs)
+      if (!at) return fail(j, h.path, 'path', '欄がありません')
       const cur = getAt(at)
-      if ('find' in p) {
-        if (typeof cur !== 'string') return fail(j, path, 'path', 'find/to で直せるのは文の欄だけです')
-        if (typeof p.find !== 'string' || !p.find) return fail(j, path, 'value', 'find が空です')
-        if (typeof p.to !== 'string') return fail(j, path, 'value', 'to は文にしてください')
-        const n = occurrences(cur, p.find)
-        if (n !== 1)
-          return fail(
-            j,
-            path,
-            n === 0 ? 'not-found' : 'ambiguous',
-            n === 0
-              ? `「${p.find}」が欄の文にありません`
-              : `「${p.find}」が欄の文に${n}回出ます（1回だけ出る長さにしてください）`,
-          )
-        setAt(
-          at,
-          cur.replace(p.find, () => p.to as string),
-        )
-      } else {
-        if (!isSettable(p.set))
-          return fail(j, path, 'value', 'set で入れられるのは決まった値・文・数・真偽・null・文字の並びだけです')
-        // 並びの要素は文だけを文に替えられる。まとまりは followUp を null にするだけ（中の欄は欄ごとに直す）。文字の並びで丸ごと
-        // 替えられるのは確かめられなかった点と別名だけ（用語・当事者・経緯の並びは要素ごとに直す）。無い欄は足さない（語の表記を除く）
-        const target = segs.join('.')
-        const listOk = STRING_LIST_PATH.test(target)
-        if (
-          Array.isArray(at.parent)
-            ? typeof cur !== 'string' || typeof p.set !== 'string'
-            : isObj(cur)
-              ? !(target === 'followUp' && p.set === null)
-              : Array.isArray(cur) !== Array.isArray(p.set) ||
-                (Array.isArray(p.set) && !listOk) ||
-                (!(at.key in at.parent) && !TERM_SURFACE_PATH.test(target))
-        )
-          return fail(j, path, 'path', 'set で入れ替えられるのは欄の値だけです（並びの要素は remove で消してください）')
-        setAt(at, Array.isArray(p.set) ? [...(p.set as string[])] : p.set)
-        // 主張を null にしたら、立場・補足・理由もそろえ、主張の強調も外す（docs/SPEC.md の 7.1）
-        const claim = /^stakeholders\.(\d+)\.claim$/.exec(path)
-        if (claim && p.set === null) {
-          const el = draft.stakeholders[Number(claim[1])]
-          el.stance = 'unknown'
-          el.stanceNote = null
-          el.reason = null
-        }
-      }
-      touched.add(segs.join('.'))
-    } else return fail(j, path, 'kind', 'find/to・set・remove・add・emphasis のどれかにしてください')
+      // 無い欄は足さない（入力の形にある欄だけ）
+      if (!Array.isArray(at.parent) && !(at.key in at.parent)) return fail(j, h.path, 'path', '欄がありません')
+      // 要素を消す並び・その親を丸ごと替えない（消す番号は当てる前の並びの番号）
+      if ([...removes.keys()].some((l) => l === path || l.startsWith(`${path}.`)))
+        return fail(j, h.path, 'conflict', '要素を消す並びは、同じ回に丸ごと替えられません')
+      const problem = setProblem(path, p.set, cur)
+      if (problem !== null) return fail(j, h.path, problem === '直せる欄ではありません' ? 'path' : 'value', problem)
+      // 文の無い所（point）を ai にしても文が無い（文を足す道は無い）
+      if (/^now\.\d+\.t$/.test(path) && p.set === 'ai' && !(isObj(at.parent) && typeof at.parent.text === 'string'))
+        return fail(j, h.path, 'value', "文の無い所は 'ai' にできません")
+      setAt(at, clone(p.set))
+    } else return fail(j, h.path, 'kind', 'find/to・set・remove のどれかにしてください')
     count(p.why as PatchWhy)
   })
 
-  if (errors.length) return { ok: false, input, errors, fixed: 0, why: {}, droppedEmphasis: [] }
+  if (errors.length) return { ok: false, input, errors, fixed: 0, why: {} }
 
-  // 文を直した欄で、文に無くなった強調の語句を外す（照合の係が入れ替えた強調はそのまま。組み立てで確かめる）。消す前に、当てる前の
-  // 入力の番号で見る（直した欄の道も当てる前の番号なので。消す要素は見ない）
-  const droppedEmphasis: PatchResult['droppedEmphasis'] = []
-  const touchedKeys = new Set([...touched].flatMap((t) => emphasisKeyOfTextPath(t) ?? []))
-  if (draft.followUp === null && input.followUp !== null) touchedKeys.add('emphasis.followUp.whatsNew')
-  if (draft.view.kind !== 'opposed' && input.view.kind === 'opposed')
-    for (const k of ['emphasis.view.aiView', 'emphasis.view.counterView']) touchedKeys.add(k)
-  for (const { key, slot } of allEmphasisSlots(draft)) {
-    if (emphasisSet.has(key) || insideRemoved(segmentsOf(key))) continue
-    const phrases = slot.get()
-    if (!phrases?.length) continue
-    const text = slot.text()
-    const mustCheck = touchedKeys.has(key) || text === null
-    if (!mustCheck) continue
-    const kept = phrases.filter((ph) => text !== null && text.includes(ph))
-    for (const ph of phrases) if (!kept.includes(ph)) droppedEmphasis.push({ path: key, phrase: ph })
-    slot.set(kept.length ? kept : undefined)
-  }
+  // 消す前に、消す控えの ref と、消す立場の番号を覚える（当てる前の入力の番号で書いてあるので）
+  const removedBacking = new Set(
+    [...(removes.get('backing') ?? [])].map((i) => input.backing[i]).filter((r): r is string => typeof r === 'string'),
+  )
+  const removedStances = removes.get('view.stances') ?? new Set<number>()
 
-  // 消す物（後ろの番号から）と足す物
+  // 消す物（後ろの番号から）
   for (const [listPath, set] of removes) {
     const at = locate(root, [...segmentsOf(listPath), 0])
     const list = at && Array.isArray(at.parent) ? at.parent : null
     if (!list) continue
     for (const idx of [...set].sort((a, b) => b - a)) list.splice(idx, 1)
   }
-  draft.unverified.push(...adds)
 
-  // 外した結果、AI の見解と対立見解の強調の数が違えば、何も当てない（話題ごと断られるので、照合の係に直してもらう）
-  if (draft.view.kind === 'opposed') {
-    const a = draft.emphasis?.['view.aiView']?.length ?? 0
-    const b = draft.emphasis?.['view.counterView']?.length ?? 0
-    if (a !== b && droppedEmphasis.some((d) => d.path.startsWith('emphasis.view.')))
-      return {
-        ok: false,
-        input,
-        errors: [
-          {
-            path: 'emphasis.view',
-            code: 'patch:view-count',
-            message: `強調も直してください（view.aiView と view.counterView の数をそろえる。外れた語句: ${droppedEmphasis
-              .filter((d) => d.path.startsWith('emphasis.view.'))
-              .map((d) => `「${d.phrase}」`)
-              .join('・')}）`,
-          },
-        ],
-        fixed: 0,
-        why: {},
-        droppedEmphasis: [],
-      }
+  // 消した立場の進む先を消し、残る進む先の stance を詰める
+  if (removedStances.size && Array.isArray(draft.view?.paths)) {
+    const shift = (s: number) => s - [...removedStances].filter((r) => r < s).length
+    draft.view.paths = draft.view.paths
+      .filter((x) => !(isObj(x) && typeof x.stance === 'number' && removedStances.has(x.stance)))
+      .map((x) =>
+        isObj(x) && typeof x.stance === 'number' ? { ...x, stance: shift(x.stance) } : x,
+      ) as WordDraftInput['view']['paths']
   }
-  return { ok: true, input: draft, errors: [], fixed, why, droppedEmphasis }
+
+  // 消した控えを指す refs を外す
+  if (removedBacking.size) {
+    const keep = (refs: unknown) => (Array.isArray(refs) ? refs.filter((r) => !removedBacking.has(r as string)) : refs)
+    for (const part of draft.now ?? []) if (isObj(part) && 'refs' in part) (part as Obj).refs = keep((part as Obj).refs)
+    for (const s of draft.view?.stances ?? []) if (isObj(s)) s.refs = keep(s.refs) as string[]
+    for (const k of ['what', 'why'] as const) {
+      const m = draft.basis?.[k]
+      if (isObj(m)) m.refs = keep(m.refs) as string[]
+    }
+  }
+  return { ok: true, input: draft, errors: [], fixed, why }
 }

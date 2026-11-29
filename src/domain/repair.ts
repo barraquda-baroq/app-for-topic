@@ -147,7 +147,7 @@ export interface ShownWordView {
 /**
  * 拾ったきっかけの写し（知らない種類・形の分からない値は null で、拾ったきっかけを出さない。geo・via は知らない値も残す。
  * 急上昇の語は見出しの語と同じ時だけ（違えば null）、急上昇の時刻が形に合わなければ null）。url は受け取った文字のままなので、画面でリンクに
- * する前に決まりに通す（急上昇の一覧のページは src/domain/guideLinks.ts の guideLinkUrl、発表は社の決まったホスト）
+ * する前に決まりに通す（src/domain/guideLinks.ts の triggerLinkUrl。急上昇は trends の社のホスト、発表は社の決まったホスト）
  */
 export type ShownTrigger =
   | { kind: 'trends'; geo: string; term: string | null; at: string | null; url: string }

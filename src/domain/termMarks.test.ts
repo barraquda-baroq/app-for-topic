@@ -1,204 +1,185 @@
-// 本文の中の用語の印（src/domain/termMarks.ts。docs/SPEC.md の 9.・7.1・5.12。設計: 段階2の 1.12）: 長い方を採る・別名・1つの話題で
-// 語ごとに最初の1か所・知ってる語に付けない・欄の順（詳細の順）・強調と重なる時の区切り（強調の中の語・語をまたぐ強調）・
-// 文に <b> などがあっても文のまま
+// 本文の中の「進める言葉」の印（src/domain/termMarks.ts。作り直しの設計の 3.4）: 欄の順（どういうもの？ → なぜ大事？ → いま世界では →
+// AI の見方）・語ごとに最初の1か所・見出しの語に付けない（重なりの決めには加わる）・別名でも付く・長い方を採る・知ってるの語にも付ける・
+// 区切り（つなぐと元の文・文の外と重なる印を捨てる・HTML として読まない）。語は作り物（〇〇税・△△市）だけ
 import { describe, expect, it } from 'vitest'
-import { FAKE_TOPIC_SCENES, makeFakeEdition } from '../test/fixtures/fakeEditions'
-import { FAKE_OUTLETS } from '../test/fixtures/fakeOutlets'
-import { repairTopic, type ShownTopic } from './repair'
-import { detailTextFields, findTermHits, hitsOf, richSegments, type TermSurface } from './termMarks'
+import { findTermHits, headTermOf, hitsOf, linkSegments, wordTextFields, type HeadTerm } from './termMarks'
+import { netTermsOf, type NetTerm, type NetWord } from './wordNet'
 
-const term = (termId: string, t: string, aliases: string[] = []): TermSurface => ({ termId, term: t, aliases })
+const term = (termId: string, t: string, aliases: string[] = []): NetTerm => ({ termId, term: t, aliases })
 
-describe('detailTextFields（印を付ける欄。詳細に出す順）', () => {
-  const topic = {
-    headline: '見出しには付けない',
-    summary: '要約',
-    conclusion: { label: 'settled', note: '結論の補足', breaking: false },
-    soWhat: { life: '暮らし', system: null, world: '世界', whyNews: 'なぜ' },
-    stakeholders: [
-      { name: 'A 党', claim: '主張1', reason: '理由1' },
-      { name: 'B 党', claim: null, reason: null },
-      { name: 'C 党', claim: '主張3', reason: null },
+describe('wordTextFields（印を付ける欄。詳細に出す順）', () => {
+  const word = {
+    word: '見出しには付けない',
+    oneLine: '一言でには付けない',
+    what: 'どういうもの',
+    why: 'なぜ大事',
+    now: [
+      { t: 'checked', text: '出典つきの文', refs: [0] },
+      { t: 'point' },
+      { t: 'ai', text: 'AI の知識の文' },
+      { t: 'x', text: '知らない' },
     ],
-    view: { kind: 'opposed', axis: '軸', issue: '論点', aiView: '見解', counterView: '対立' },
-    timeline: [{ when: null, text: '経緯1' }, { text: '経緯2' }],
-    followUp: null,
-    terms: [{ explanation: '用語の説明には付けない' }],
-    unverified: ['確かめられなかった点には付けない'],
+    view: {
+      stances: [
+        { name: '名前には付けない', lean: 'change', text: '言い分1', refs: [] },
+        { name: '名前', lean: 'keep', text: '言い分2', refs: [] },
+      ],
+      split: '分かれ目',
+      paths: [
+        { stance: 0, gain: '得る物1', cost: '失う物1' },
+        { stance: 1, gain: '得る物2', cost: '失う物2' },
+      ],
+      note: null,
+    },
+    related: [{ termId: 't1', term: 'つながる言葉', line: '一行には付けない' }],
   }
 
-  it('結論の補足 → 要約 → だから何？ → 当事者の主張と理由 → 見解 → 対立見解 → 経緯。null の欄・見出し・説明は入れない', () => {
-    expect(detailTextFields(topic).map((f) => f.key)).toEqual([
-      'conclusion.note',
-      'summary',
-      'soWhat.life',
-      'soWhat.world',
-      'soWhat.whyNews',
-      'stakeholders.0.claim',
-      'stakeholders.0.reason',
-      'stakeholders.2.claim',
-      'view.aiView',
-      'view.counterView',
-      'timeline.0.text',
-      'timeline.1.text',
+  it('どういうもの？ → なぜ大事？ → いま世界では（point・知らない種類は入れない）→ 立場の言い分 → 分かれ目 → 進む先 → note', () => {
+    expect(wordTextFields(word).map((f) => [f.key, f.text])).toEqual([
+      ['what', 'どういうもの'],
+      ['why', 'なぜ大事'],
+      ['now.0', '出典つきの文'],
+      ['now.2', 'AI の知識の文'],
+      ['view.stances.0.text', '言い分1'],
+      ['view.stances.1.text', '言い分2'],
+      ['view.split', '分かれ目'],
+      ['view.paths.0.gain', '得る物1'],
+      ['view.paths.0.cost', '失う物1'],
+      ['view.paths.1.gain', '得る物2'],
+      ['view.paths.1.cost', '失う物2'],
     ])
   })
 
-  it('続報の時は、経緯を「何が新しいか」のすぐ後に（詳細の 6 の欄）。対立見解なし・空の補足は入れない', () => {
-    const f = {
-      ...topic,
-      conclusion: { label: 'settled', note: '', breaking: false },
-      view: { kind: 'none', noneReason: '理由の文には付けない' },
-      followUp: { prevTopicId: 'x', whatsNew: '新しい事' },
-    }
-    expect(detailTextFields(f).map((x) => x.key)).toEqual([
-      'summary',
-      'followUp.whatsNew',
-      'timeline.0.text',
-      'timeline.1.text',
-      'soWhat.life',
-      'soWhat.world',
-      'soWhat.whyNews',
-      'stakeholders.0.claim',
-      'stakeholders.0.reason',
-      'stakeholders.2.claim',
-    ])
-  })
-
-  it('形の分からない値は空', () => {
-    expect(detailTextFields(null)).toEqual([])
-    expect(detailTextFields({ summary: 3 })).toEqual([])
+  it('立場の無い言葉は note。AI の見方が無い写し・形の分からない値も読める', () => {
+    const noStance = { ...word, view: { stances: [], split: null, paths: null, note: '読み解きの要所' } }
+    expect(wordTextFields(noStance).map((f) => f.key)).toEqual(['what', 'why', 'now.0', 'now.2', 'view.note'])
+    expect(wordTextFields({ ...word, view: null }).map((f) => f.key)).toEqual(['what', 'why', 'now.0', 'now.2'])
+    expect(wordTextFields(null)).toEqual([])
+    expect(wordTextFields({ what: 3, now: 'x' })).toEqual([])
   })
 })
 
-describe('findTermHits（用語の印）', () => {
-  it('重なる時は長い方を採り、短い方はその所に付けない', () => {
-    const hits = findTermHits(
-      [{ key: 'summary', text: '国際連合の会議で、国際的な話し合い' }],
-      [term('t1', '国際'), term('t2', '国際連合')],
-    )
-    expect(hits).toEqual([
-      { key: 'summary', start: 0, end: 4, termId: 't2' },
-      { key: 'summary', start: 9, end: 11, termId: 't1' },
-    ])
-  })
+describe('findTermHits（本文の中の言葉の印）', () => {
+  const head: HeadTerm = { termId: 'th', term: '〇〇税', aliases: ['〇〇の税'] }
 
-  it('別名でも付ける（そのままの文字で照らす。大きさ・幅をそろえない）', () => {
-    const hits = findTermHits(
-      [{ key: 'summary', text: '中銀が金利を上げた。ＡＩも' }],
-      [term('t1', '中央銀行', ['中銀']), term('t2', 'AI')],
-    )
-    expect(hits).toEqual([{ key: 'summary', start: 0, end: 2, termId: 't1' }])
-  })
-
-  it('1つの話題で、語ごとに最初に出る1か所だけ（ほかの欄・同じ欄の2回目には付けない）', () => {
+  it('1つの詳細で、語ごとに最初に出る1か所だけ（ほかの欄・同じ欄の2回目には付けない）', () => {
     const fields = [
-      { key: 'conclusion.note', text: '開通は確定' },
-      { key: 'summary', text: '橋が開通し、開通の式も' },
-      { key: 'soWhat.life', text: '開通で通勤が楽に' },
+      { key: 'what', text: '△△市の観光の話' },
+      { key: 'why', text: '観光と△△市と財源' },
+      { key: 'now.0', text: '財源の見直し' },
     ]
-    expect(findTermHits(fields, [term('t1', '開通'), term('t2', '通勤')])).toEqual([
-      { key: 'conclusion.note', start: 0, end: 2, termId: 't1' },
-      { key: 'soWhat.life', start: 3, end: 5, termId: 't2' },
+    expect(findTermHits(fields, [term('t1', '△△市'), term('t2', '観光'), term('t3', '財源')])).toEqual([
+      { key: 'what', start: 0, end: 3, termId: 't1' },
+      { key: 'what', start: 4, end: 6, termId: 't2' },
+      { key: 'why', start: 7, end: 9, termId: 't3' },
     ])
   })
 
-  it('別名と表記のどちらが先でも、最初に出る所に付ける', () => {
-    const hits = findTermHits([{ key: 'summary', text: 'AB を使う。ABCD も' }], [term('t1', 'ABCD', ['AB'])])
-    expect(hits).toEqual([{ key: 'summary', start: 0, end: 2, termId: 't1' }])
+  it('見出しの語（表記と別名）には付けない。見出しの語の所に重なる短い語にも付けない', () => {
+    const fields = [{ key: 'what', text: '〇〇税は税の一つで、〇〇の税とも言う' }]
+    const hits = findTermHits(fields, [term('t1', '税'), term('th', '〇〇税')], head)
+    // 「〇〇税」の中の「税」・「〇〇の税」の中の「税」には付けず、ほかの所の「税」に付ける。見出しの語そのもの（th）には付けない
+    expect(hits).toEqual([{ key: 'what', start: 4, end: 5, termId: 't1' }])
   })
 
-  it('「知ってる」の語には付けない（重なりの決めには加わる）', () => {
+  it('別名でも付く（そのままの文字で照らす。大きさ・幅をそろえない）。別名と表記のどちらが先でも、最初に出る所', () => {
+    const hits = findTermHits(
+      [{ key: 'what', text: '地方税が増えた。ＡＩも' }],
+      [term('t1', '地方の税', ['地方税']), term('t2', 'AI')],
+    )
+    expect(hits).toEqual([{ key: 'what', start: 0, end: 3, termId: 't1' }])
+    expect(findTermHits([{ key: 'why', text: 'AB を使う。ABCD も' }], [term('t1', 'ABCD', ['AB'])])).toEqual([
+      { key: 'why', start: 0, end: 2, termId: 't1' },
+    ])
+  })
+
+  it('重なる時は長い方を採り、短い方はその所に付けない（前の欄でもう付けた語も重なりの決めに加わる）', () => {
     const terms = [term('t1', '国際'), term('t2', '国際連合')]
-    const hits = findTermHits([{ key: 'summary', text: '国際連合と国際' }], terms, (x) => x.termId === 't2')
-    expect(hits).toEqual([{ key: 'summary', start: 5, end: 7, termId: 't1' }])
-  })
-
-  it('前の欄でもう付けた語も、後の欄の重なりの決めに加わる', () => {
+    expect(findTermHits([{ key: 'what', text: '国際連合の会議で、国際的な話し合い' }], terms)).toEqual([
+      { key: 'what', start: 0, end: 4, termId: 't2' },
+      { key: 'what', start: 9, end: 11, termId: 't1' },
+    ])
     const hits = findTermHits(
       [
-        { key: 'summary', text: '国際連合' },
-        { key: 'soWhat.life', text: '国際連合の国際' },
+        { key: 'what', text: '国際連合' },
+        { key: 'why', text: '国際連合の国際' },
       ],
-      [term('t1', '国際'), term('t2', '国際連合')],
+      terms,
     )
     expect(hits).toEqual([
-      { key: 'summary', start: 0, end: 4, termId: 't2' },
-      { key: 'soWhat.life', start: 5, end: 7, termId: 't1' },
+      { key: 'what', start: 0, end: 4, termId: 't2' },
+      { key: 'why', start: 5, end: 7, termId: 't1' },
     ])
-    expect(hitsOf(hits, 'soWhat.life')).toEqual([{ key: 'soWhat.life', start: 5, end: 7, termId: 't1' }])
+    expect(hitsOf(hits, 'why')).toEqual([{ key: 'why', start: 5, end: 7, termId: 't1' }])
   })
 
-  it('作り物の版の話題: どの語も1か所まで・印は欄の文の中の表記か別名', () => {
-    const fake = makeFakeEdition({ date: '2026-11-15', slot: '12', seed: 'term-marks' })
-    for (const raw of fake.topics) {
-      const r = repairTopic(raw, { outlets: FAKE_OUTLETS })
-      if (r.kind !== 'ok') throw new Error('写しにできない')
-      const topic: ShownTopic = r.value
-      const fields = detailTextFields(topic)
-      const hits = findTermHits(fields, topic.terms)
-      expect(new Set(hits.map((h) => h.termId)).size).toBe(hits.length)
-      for (const h of hits) {
-        const text = fields.find((f) => f.key === h.key)!.text.slice(h.start, h.end)
-        const t = topic.terms.find((x) => x.termId === h.termId)!
-        expect([t.term, ...t.aliases]).toContain(text)
-      }
+  it('「知ってる」の語にも付ける（知ってるかを渡す道が無い。進めるのは同じ）', () => {
+    expect(findTermHits([{ key: 'what', text: '観光' }], [term('known', '観光')])).toEqual([
+      { key: 'what', start: 0, end: 2, termId: 'known' },
+    ])
+  })
+
+  it('候補の一覧（netTermsOf）と合わせて: つながる言葉と30日の内の語に付き、見出しの語には付かない', () => {
+    const me: NetWord = {
+      id: '2026-11-29-12-aaaaaaaa',
+      editionId: '2026-11-29-12',
+      rank: 1,
+      termId: 'th',
+      word: '〇〇税',
+      aliases: ['〇〇の税'],
+      related: [{ termId: 't1', term: '観光', aliases: [] }],
     }
-    // 重大印の話題（1位）には、本文に出る語がある
-    const major = repairTopic(fake.topics[FAKE_TOPIC_SCENES.major - 1], { outlets: FAKE_OUTLETS })
-    if (major.kind !== 'ok') throw new Error('写しにできない')
-    expect(findTermHits(detailTextFields(major.value), major.value.terms).length).toBeGreaterThan(0)
+    const other: NetWord = {
+      id: '2026-11-20-12-bbbbbbbb',
+      editionId: '2026-11-20-12',
+      rank: 2,
+      termId: 't2',
+      word: '市の予算',
+      aliases: ['予算'],
+      related: [],
+    }
+    const candidates = netTermsOf(me, [me, other])
+    const fields = wordTextFields({ what: '〇〇税は観光の財源で、市の予算に入る', why: '予算と観光' })
+    expect(findTermHits(fields, candidates, headTermOf(me))).toEqual([
+      { key: 'what', start: 4, end: 6, termId: 't1' },
+      { key: 'what', start: 11, end: 15, termId: 't2' },
+    ])
   })
 })
 
-describe('richSegments（強調と用語の印の区切り）', () => {
-  it('つなぐと元の文になり、強調だけ・用語だけの所を分ける', () => {
-    const text = '市は来週の土曜に1日通行止めにする'
-    const segs = richSegments(text, ['来週の土曜に1日通行止め'], [{ start: 10, end: 14, termId: 't1' }])
+describe('linkSegments（印の区切り）', () => {
+  it('つなぐと元の文になり、印の所だけ termId がある', () => {
+    const text = '△△市は観光の財源を増やす'
+    const segs = linkSegments(text, [
+      { start: 4, end: 6, termId: 't1' },
+      { start: 0, end: 3, termId: 't0' },
+    ])
     expect(segs.map((s) => s.text).join('')).toBe(text)
     expect(segs).toEqual([
-      { text: '市は', strong: false, termId: null, termStart: false },
-      { text: '来週の土曜に1日', strong: true, termId: null, termStart: false },
-      { text: '通行止め', strong: true, termId: 't1', termStart: true },
-      { text: 'にする', strong: false, termId: null, termStart: false },
+      { text: '△△市', termId: 't0' },
+      { text: 'は', termId: null },
+      { text: '観光', termId: 't1' },
+      { text: 'の財源を増やす', termId: null },
     ])
   })
 
-  it('語をまたぐ強調: 1つの印が2つの区切りになり、頭だけ termStart', () => {
-    const segs = richSegments('利上げを決めた日', ['げを決め'], [{ start: 0, end: 3, termId: 't1' }])
-    expect(segs).toEqual([
-      { text: '利上', strong: false, termId: 't1', termStart: true },
-      { text: 'げ', strong: true, termId: 't1', termStart: false },
-      { text: 'を決め', strong: true, termId: null, termStart: false },
-      { text: 'た日', strong: false, termId: null, termStart: false },
+  it('文の外・重なる印は捨てる（前の方を採る）。印が無ければ1つの区切り、空の文は []', () => {
+    const segs = linkSegments('あいうえお', [
+      { start: 1, end: 3, termId: 'a' },
+      { start: 2, end: 4, termId: 'b' },
+      { start: 4, end: 9, termId: 'c' },
+      { start: 3, end: 3, termId: 'd' },
     ])
-  })
-
-  it('強調は最初に出る所だけ・見つからない語句と重なる語句は付けない（splitEmphasis と同じ）', () => {
-    const segs = richSegments('橋と橋と川', ['橋', '橋と', '海'])
-    expect(segs).toEqual([
-      { text: '橋', strong: true, termId: null, termStart: false },
-      { text: 'と橋と川', strong: false, termId: null, termStart: false },
-    ])
-  })
-
-  it('文の外・重なる用語の印は捨てる', () => {
-    const segs = richSegments(
-      'あいうえお',
-      [],
-      [
-        { start: 1, end: 3, termId: 'a' },
-        { start: 2, end: 4, termId: 'b' },
-        { start: 4, end: 9, termId: 'c' },
-      ],
-    )
     expect(segs.filter((s) => s.termId).map((s) => [s.text, s.termId])).toEqual([['いう', 'a']])
+    expect(linkSegments('あい')).toEqual([{ text: 'あい', termId: null }])
+    expect(linkSegments('')).toEqual([])
   })
 
   it('記録の文に <b> などがあっても文のまま（HTML として読まない）', () => {
     const text = '<b>太字</b>と<script>x</script>'
-    const segs = richSegments(text, ['<b>太字</b>'])
-    expect(segs.map((s) => s.text)).toEqual(['<b>太字</b>', 'と<script>x</script>'])
-    expect(richSegments('')).toEqual([])
+    expect(linkSegments(text, [{ start: 0, end: 3, termId: 't1' }]).map((s) => s.text)).toEqual([
+      '<b>',
+      '太字</b>と<script>x</script>',
+    ])
   })
 })

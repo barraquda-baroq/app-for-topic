@@ -1,86 +1,139 @@
-// ［クリップ］の文（D10・docs/SPEC.md の 7.6・9.。作者の答え A: 訂正のある話題は要約の後に「訂正: …」を足した順に添え、だから何？は
-// 入れない。2026-11-15）。詳細を開いた時に読んだ話題と訂正の表示用の写し（repair の後）だけから作る（押した処理の中で待たずに
-// navigator.clipboard.writeText を呼ぶため。iPhone の Safari は、待った後の書き込みを断る。7.6）。形（開発。設計: 段階2の 1.14）:
+// ［クリップ］の文（D10・docs/SPEC.md の 7.6・9.・作り直しの設計の 3.7）。詳細を開いた時に読んだ言葉と訂正の表示用の写し（repair の後）
+// だけから作る（押した処理の中で待たずに navigator.clipboard.writeText を呼ぶため。iPhone の Safari は、待った後の書き込みを断る。7.6）。
+// 入れる物の今の決め方 A（元の問N。別に伺わず ■ で見てもらう）: ことば・読み・版・一言で・どういうもの？・訂正（ある時）・出どころ（拾った
+// きっかけ・記事の題とリンク・探すリンク・裏付けの出典の書き方）。なぜ大事？・いま世界では・AI の見方は入れない（前の答え「だから何？などは
+// 入れない」に合わせる）。形（開発）:
 //
-//   {見出し}
-//   {2026年11月15日（日）}{12:00版}・{国内}・{経済}
+//   {ことば}（{読み}）
+//   {2026年11月28日（土）}{12:00版}・{きょうの話題}
 //
-//   {要約}
+//   {一言で}
+//
+//   どういうもの？（{欄の印}）
+//   {どういうもの？}
 //
 //   訂正: {1件目}
-//   訂正: {2件目}
 //
-//   出典:
-//   {社}「{題}」（{読んだ所}で読んだ）
-//   {出典の表示（URL を含む）か URL}
+//   出どころ:
+//   きっかけ: {拾ったきっかけの決まった文} {リンクにできる URL}
+//   記事: {社名}「{題}」 {リンクにできる URL}
+//   探す: {Yahoo!ニュースの検索} ／ {Google ニュースの検索}
+//   裏付け: {出典の表示（URL を含む）か、社「題」 URL}
 //
-// - 訂正が無い時は訂正の段を書かない。地域・ジャンルが知らない値の時はその語を書かない。読んだ所の無い出典は括弧を書かない
-// - 段階3で、段の頭を「元記事:」から「出典:」に替え（言葉は fixedTexts.ts の SOURCE_WORDS。Q19 のあわせての A）、出典の書き方のある
-//   社（社の一覧の credit。src/domain/credit.ts）は、URL の行の代わりに出典の表示の行（「出典：（社）ホームページ（https://…）を加工して
-//   作成（加工: …）」など。URL を含む）を書くようにした（段階3の設計の 3.4 の 4.）。credit の無い社は今のまま URL の行
-// - URL は記録のまま（https: の物だけ。社の一覧に無いホストで、リンクにしない URL も入れる）。出典の日時は入れない（9. の案のとおり）
-// - 強調・用語の印は付けない（ふつうの文）。だから何？・当事者・見解などは入れない。行の終わりは \n（最後の行の後には付けない）
+// - 訂正が無い時は訂正の段を書かない。読みの無い時は括弧を書かない。版・種類が分からない所は書かない
+// - 拾ったきっかけ・記事への道しるべの URL は、画面のリンクと同じ決まり（src/domain/guideLinks.ts）に合う物だけ書く。記事の URL が
+//   外れた時は、社名と題だけ書く。裏付けは出典の書き方のある社なら出典の表示の行、無ければ「社「題」」と https: の URL（段階3のまま）。
+//   URL を受け取った文字のまま書くので、どの行も形のそろった https: の URL（src/domain/outlets.ts の isPlainHttpsUrl。改行・空白・制御
+//   文字・書式文字を含まない）だけを書く（配信の URL 1つで、偽の「裏付け:」の行を作らせない。出典の表示の文も、URL の形がそろわなければ
+//   作らない）
+//   裏付けが無い時は「資料で確かめた所はありません。」
+// - 本文の中の言葉の印は付けない（ふつうの文）。行の終わりは \n（最後の行の後には付けない）
 // 何も記録しない（印・回数・時刻を残さない。7.6）。ここは文を作るだけ
 import { creditText } from './credit'
-import { editionLongDateText, editionSlotText, FIXED_TEXTS, genreLabel, regionLabel, SOURCE_WORDS } from './fixedTexts'
+import {
+  basisLabel,
+  editionLongDateText,
+  editionSlotText,
+  FIXED_TEXTS,
+  triggerText,
+  WORD_FIELD_NAMES,
+  wordKindLabel,
+} from './fixedTexts'
+import { guideLinkUrl, triggerLinkUrl } from './guideLinks'
 import { parseEditionId } from './ids'
-import { DEFAULT_OUTLETS, type OutletDirectory } from './outlets'
+import { DEFAULT_OUTLETS, isPlainHttpsUrl, type OutletDirectory } from './outlets'
+import { searchLinks } from './searchLinks'
 
-/** https: の URL か（読めない URL・ほかの方式の URL は入れない。リンクにするかの決まり sourceLinkUrl とは別で、社のホストは見ない） */
-function isHttpsUrl(url: unknown): url is string {
-  if (typeof url !== 'string') return false
-  try {
-    return new URL(url).protocol === 'https:'
-  } catch {
-    return false
-  }
-}
-
-/** クリップに使う話題の欄（ShownTopic の一部） */
-export interface ClipTopic {
+/** クリップに使う言葉の欄（ShownWord の一部） */
+export interface ClipWord {
   editionId: string
-  region: string
-  genre: string
-  headline: string
-  summary: string
-  sources: readonly { outlet: string; title: string; url: string; via: string | null; author?: string | null }[]
+  kind: string
+  word: string
+  reading: string
+  oneLine: string
+  what: string
+  basis: { what: { by: string } }
+  aiAsOf: string | null
+  /** 拾ったきっかけの写し（知らない種類は null） */
+  trigger: unknown
+  articles: readonly { title: string; outletName: string; url: string }[]
+  searchQuery: string
+  sources: readonly {
+    outlet: string
+    title: string
+    url: string
+    via: string | null
+    author?: string | null
+    readAt?: string | null
+  }[]
 }
 
-/** 「出典:」の段の頭（段階3で「元記事:」から替えた。SOURCE_WORDS） */
-export const CLIP_SOURCES_HEAD = `${SOURCE_WORDS.sources}:`
+/** 段の頭（「出どころ:」と、その中の行の頭） */
+export const CLIP_HEADS = {
+  sources: '出どころ:',
+  trigger: 'きっかけ:',
+  article: '記事:',
+  search: '探す:',
+  backing: '裏付け:',
+} as const
 
-/** 版の行（「2026年11月15日（日）12:00版・国内・経済」。分からない所は書かない） */
-export function clipEditionLine(topic: Pick<ClipTopic, 'editionId' | 'region' | 'genre'>): string {
-  const p = parseEditionId(topic.editionId)
+/** 版の行（「2026年11月28日（土）12:00版・きょうの話題」。分からない所は書かない） */
+export function clipEditionLine(word: Pick<ClipWord, 'editionId' | 'kind'>): string {
+  const p = parseEditionId(word.editionId)
   const date = p ? editionLongDateText(p.date) : null
   const slot = p ? editionSlotText(p.slot) : null
   const head = date !== null && slot !== null ? `${date}${slot}` : null
-  return [head, regionLabel(topic.region), genreLabel(topic.genre)].filter((s): s is string => s !== null).join('・')
+  return [head, wordKindLabel(word.kind)].filter((s): s is string => s !== null).join('・')
+}
+
+/** 頭の行（「〇〇税（まるまるぜい）」。読みの無い時は ことば だけ） */
+export function clipHeadLine(word: Pick<ClipWord, 'word' | 'reading'>): string {
+  return word.reading.trim() ? `${word.word}（${word.reading}）` : word.word
+}
+
+/** 出どころの段の行（拾ったきっかけ・記事・探す・裏付け） */
+function sourceLines(word: ClipWord, dir: OutletDirectory): string[] {
+  const H = CLIP_HEADS
+  const lines: string[] = [H.sources]
+  const trigger = triggerText(word.trigger)
+  if (trigger !== null) {
+    const link = triggerLinkUrl(word.trigger, dir)
+    lines.push(`${H.trigger} ${trigger}${link ? ` ${link}` : ''}`)
+  }
+  for (const a of word.articles) {
+    const link = guideLinkUrl(a.url)
+    lines.push(`${H.article} ${a.outletName}「${a.title}」${link ? ` ${link}` : ''}`)
+  }
+  const search = searchLinks(word.searchQuery || word.word)
+  if (search.length) lines.push(`${H.search} ${search.map((s) => s.url).join(' ／ ')}`)
+  if (!word.sources.length) lines.push(`${H.backing} ${FIXED_TEXTS.noSources}`)
+  for (const s of word.sources) {
+    const credit = creditText(s, dir)
+    const line =
+      credit ?? `${s.outlet}「${s.title}」${s.via ? `（${s.via}で読んだ）` : ''}${isPlainHttpsUrl(s.url) ? ` ${s.url}` : ''}`
+    lines.push(`${H.backing} ${line}`)
+  }
+  return lines
 }
 
 /**
- * クリップの文。corrections はその話題の訂正の表示用の写し（足した順。src/domain/editionShow.ts の correctionsByTopic の順）。
- * 渡した順のまま並べる。dir は出典の書き方を引く社の一覧（作り物の版では作り物の一覧。既定はふだんの一覧）
+ * クリップの文。corrections はその言葉の訂正の表示用の写し（足した順。src/domain/editionShow.ts の correctionsByTopic の順）。
+ * 渡した順のまま並べる。dir は出典の書き方とリンクの決まりを引く社の一覧（作り物の版では作り物の一覧。既定はふだんの一覧）
  */
 export function clipText(
-  topic: ClipTopic,
+  word: ClipWord,
   corrections: readonly { text: string }[] = [],
   dir: OutletDirectory = DEFAULT_OUTLETS,
 ): string {
   const blocks: string[][] = []
-  const head = [topic.headline]
-  const edition = clipEditionLine(topic)
+  const head = [clipHeadLine(word)]
+  const edition = clipEditionLine(word)
   if (edition) head.push(edition)
   blocks.push(head)
-  if (topic.summary) blocks.push([topic.summary])
+  if (word.oneLine) blocks.push([word.oneLine])
+  if (word.what) blocks.push([`${WORD_FIELD_NAMES.what}（${basisLabel(word.basis.what.by, word.aiAsOf)}）`, word.what])
   const fixes = corrections.map((c) => c.text).filter((t) => typeof t === 'string' && t !== '')
   if (fixes.length) blocks.push(fixes.map((t) => `${FIXED_TEXTS.correctionPrefix} ${t}`))
-  const sources = topic.sources.flatMap((s) => {
-    const line = `${s.outlet}「${s.title}」${s.via ? `（${s.via}で読んだ）` : ''}`
-    const credit = creditText(s, dir)
-    if (credit !== null) return [line, credit]
-    return isHttpsUrl(s.url) ? [line, s.url] : [line]
-  })
-  if (sources.length) blocks.push([CLIP_SOURCES_HEAD, ...sources])
+  blocks.push(sourceLines(word, dir))
   return blocks.map((b) => b.join('\n')).join('\n\n')
 }

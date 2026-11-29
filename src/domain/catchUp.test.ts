@@ -1,7 +1,7 @@
-// 追いつき（src/domain/catchUp.ts。docs/SPEC.md の 9.・7.8 の「続報のつなぎ」。設計: 段階2の 1.8）:
+// 追いつき（src/domain/catchUp.ts。docs/SPEC.md の 9.・作り直しの設計の 3.5。設計: 段階2の 1.8）:
 // 追いつく版（最後に見た版より後だけ・6版より前は入れない・今の版を入れない・30日の内に見た版が無ければ出さない・夜の 20:00版だけを毎日
-// 見る並びでは帯の数に届かない・まる1日開かなかった並びでは届く）と、並べ方（渡した版だけ・今の版を入れない・threadId ごとに最新1本・
-// 最新が今の版にある鎖は外す・重大印 → order の位置 → 新しい版の順・知らない値の話題も残す）
+// 見る並びでは帯の数に届かない・まる1日開かなかった並びでは届く）と、並べ方（渡した版だけ・今の版を入れない・同じ語（termId）は新しい版の
+// 1つ・今の版にもある語は外す・新しい版から → order の位置の順・重大印で並べ替えない・知らない値の言葉も残す）
 import { describe, expect, it } from 'vitest'
 import { CATCH_UP_MIN, CATCH_UP_SCAN, catchUpItems, catchUpTargetIds, type CatchUpEdition } from './catchUp'
 import { slotTimeMs } from './jst'
@@ -93,58 +93,61 @@ describe('catchUpTargetIds（追いつく版）', () => {
   })
 })
 
-interface T {
+interface W {
   id: string
-  threadId: string
-  major: boolean
-  genre?: string
+  termId: string
+  kind?: string
 }
-const t = (id: string, threadId = id, major = false, genre?: string): T => ({ id, threadId, major, genre })
-const ed = (editionId: string, topics: T[], order = topics.map((x) => x.id)): CatchUpEdition<T> => ({
+const w = (id: string, termId = `t-${id}`, kind?: string): W => ({ id, termId, kind })
+const ed = (editionId: string, words: W[], order = words.map((x) => x.id)): CatchUpEdition<W> => ({
   editionId,
   order,
-  topics,
+  words,
 })
 
 describe('catchUpItems（追いつきの並び）', () => {
-  it('渡した版の話題だけ・今の版は入れない', () => {
-    const a = ed('2026-11-14-12', [t('a1'), t('a2')])
-    const cur = ed('2026-11-15-12', [t('c1')])
+  it('渡した版の言葉だけ・今の版は入れない', () => {
+    const a = ed('2026-11-14-12', [w('a1'), w('a2')])
+    const cur = ed('2026-11-15-12', [w('c1')])
     const items = catchUpItems([a, cur], cur)
-    expect(items.map((i) => i.topic.id)).toEqual(['a1', 'a2'])
+    expect(items.map((i) => i.word.id)).toEqual(['a1', 'a2'])
     expect(items.map((i) => i.editionId)).toEqual(['2026-11-14-12', '2026-11-14-12'])
   })
 
-  it('threadId ごとにいちばん新しい版の1本。いちばん新しい1本が今の版にある鎖は外す', () => {
-    const older = ed('2026-11-13-12', [t('x1', 'x'), t('y1', 'y'), t('z1', 'z')])
-    const newer = ed('2026-11-14-20', [t('x2', 'x'), t('w', 'w')])
-    const cur = ed('2026-11-15-12', [t('y3', 'y')])
-    const items = catchUpItems([newer, older], cur)
-    expect(items.map((i) => i.topic.id).sort()).toEqual(['w', 'x2', 'z1'])
+  it('同じ語（termId）は新しい版の1つ。今の版にもある語は外す', () => {
+    const older = ed('2026-11-13-12', [w('x1', 'tx'), w('y1', 'ty'), w('z1', 'tz')])
+    const newer = ed('2026-11-14-20', [w('x2', 'tx'), w('v', 'tv')])
+    const cur = ed('2026-11-15-12', [w('y3', 'ty')])
+    const items = catchUpItems([older, newer], cur)
+    expect(items.map((i) => i.word.id)).toEqual(['x2', 'v', 'z1'])
   })
 
-  it('重大印 → 版の order の位置 → 新しい版の順', () => {
-    const e1 = ed('2026-11-13-20', [t('p0'), t('p1'), t('p2', 'p2', true)])
-    const e2 = ed('2026-11-14-20', [t('q0'), t('q1'), t('q2')])
+  it('新しい版から、版の中は order の位置の順（重大印のような並べ替えは無い）', () => {
+    const e1 = ed('2026-11-13-20', [w('p0'), w('p1'), w('p2')])
+    const e2 = ed('2026-11-14-20', [w('q0'), w('q1')])
     const items = catchUpItems([e1, e2], null)
-    expect(items.map((i) => [i.topic.id, i.position])).toEqual([
-      ['p2', 2],
+    expect(items.map((i) => [i.word.id, i.position])).toEqual([
       ['q0', 0],
-      ['p0', 0],
       ['q1', 1],
+      ['p0', 0],
       ['p1', 1],
-      ['q2', 2],
+      ['p2', 2],
     ])
   })
 
-  it('正は order（話題の並びではなく order の位置で並べる）', () => {
-    const e1 = ed('2026-11-14-12', [t('a'), t('b')], ['b', 'a'])
-    expect(catchUpItems([e1], null).map((i) => i.topic.id)).toEqual(['b', 'a'])
+  it('正は order（言葉の並びではなく order の位置で並べる。order に無い言葉は後ろ）', () => {
+    const e1 = ed('2026-11-14-12', [w('a'), w('b'), w('c')], ['b', 'a'])
+    expect(catchUpItems([e1], null).map((i) => i.word.id)).toEqual(['b', 'a', 'c'])
   })
 
-  it('知らない値の話題（後の版のジャンルなど）も残す（選ぶ話題は変えない）', () => {
-    const e1 = ed('2026-11-14-12', [t('n', 'n', false, 'novel'), t('s', 's', false, 'sports')])
-    expect(catchUpItems([e1], null).map((i) => i.topic.genre)).toEqual(['novel', 'sports'])
+  it('同じ版に同じ語が2つあれば order の前の方', () => {
+    const e1 = ed('2026-11-14-12', [w('a', 'tx'), w('b', 'tx')], ['b', 'a'])
+    expect(catchUpItems([e1], null).map((i) => i.word.id)).toEqual(['b'])
+  })
+
+  it('知らない値の言葉（後の版の種類など）も残す（選ぶ言葉は変えない）', () => {
+    const e1 = ed('2026-11-14-12', [w('n', 'tn', 'news'), w('s', 'ts', 'staple')])
+    expect(catchUpItems([e1], null).map((i) => i.word.kind)).toEqual(['news', 'staple'])
   })
 
   it('版が無ければ空', () => {

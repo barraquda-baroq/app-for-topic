@@ -1,172 +1,182 @@
-// 作り物の記録 → 書く係の入力（段階3。段階3の設計の 1.5 の「組み立てる所と置き場」・map-ts 6.2）。作り物の版（src/test/fixtures/fakeEditions.ts）は
-// 「コネクタの出力の形」で作ってあるので、記録から入力（src/domain/input.ts の TopicDraftInput）と、その回の資料の控え（出典の元）・辞書の今の形・
-// 前の版の話題を作り、組み立て（src/domain/assemble.ts）に通すと、作り物と同じ id・同じ記録に戻る事を確かめる
-// （src/test/fixtures/fakeInputs.test.ts。コネクタ・作り物・アプリの3つの形が1つの所で合う）。
-// - 用語は termId で指す（記録の表記が辞書の表記と違う時だけ表記も添える）。辞書はその版までの束を重ねた今の形
-// - 強調は記録の鍵（'stakeholders.2.claim' など）を要素ごとの入力に戻す
-// - 出典は控えの ref（'c'＋順位2桁＋出典の番号2桁）と社（作り物の社はどれも example.com なので、いつも outlet を書く）。控えは記録の出典から
-//   （本文の字数は作り物の 1,000字・この回で読んだ物）。読んだ所（××ニュース）の出典は、控えに読んだ所を持たせる
-// - 続報は前の話題の短い id（'p:'＋8字）
+// 作り物の言葉の記録 → 書く係の入力（言葉の下書き。src/domain/input.ts の WordDraftInput）と、組み立ての手がかり（src/domain/assemble.ts の
+// WordAssembleContext）。作り物の版（src/test/fixtures/fakeEditions.ts）は「コネクタの組み立ての出力の形」で作ってあるので、記録と控え
+// （FakeEdition.kept: 資料の控え・候補の控え・辞書に足す語）から入力と手がかりを作り、組み立て（assembleWord）に通すと、作り物と同じ id・
+// 同じ記録・同じ辞書に足す語に戻る事を確かめる（src/test/fixtures/fakeInputs.test.ts。コネクタの組み立て・作り物の版・アプリの3つの形が
+// 1つの所で合う）。
+// - 見出しの語・つながる言葉は、その時の辞書（前の版までの束を重ねた今の形と、同じ回の前の下書きで足した語）にあれば termId で、無ければ
+//   辞書に無い語（new）で指す
+// - 説明の裏付け・いま世界では・立場・basis の refs は、資料の控えの ref（'m'＋順位2桁＋番号2桁）。拾ったきっかけは候補の控えの ref
+//   （'c'＋順位2桁）か、定番の種類と元の語の termId
+// - 資料の控えの本文の字数は作り物の 1,000字・この回で読んだ物。社は控えに書く（作り物の社はどれも example.com なので、ホストからは決まらない）
+// - 作り手の名前の照らし合わせは作り物の一覧（src/test/fixtures/fakeOutlets.ts の FAKE_MAKERS）、前に届けた日はその言葉の記録の物
 // 中身はすべて作り物（社は作り物の一覧、URL は https://example.com/… だけ）。
-import type { AssembleContext, SourceMaterial } from '../../domain/assemble'
-import { parseEmphasisKey } from '../../domain/emphasis'
-import type { InputEmphasisField, StakeholderInput, TermRefInput, TimelineInput, TopicDraftInput } from '../../domain/input'
-import { INPUT_EMPHASIS_FIELDS } from '../../domain/input'
-import { termIdOf, topicShortId } from '../../domain/ids'
-import { dictionaryOf, type TermDictionary } from '../../domain/terms'
-import type { TermEntry, Topic } from '../../domain/types'
-import type { FakeEdition, FakeMonth } from './fakeEditions'
-import { FAKE_OUTLETS } from './fakeOutlets'
+import type { SourceMaterial, TriggerCandidate, WordAssembleContext } from '../../domain/assemble'
+import type { NowPartInput, RelatedInput, WordDraftInput, WordTermInput } from '../../domain/input'
+import { applyPack, dictionaryOf, type TermDictionary } from '../../domain/terms'
+import type { TermEntry, WordItem } from '../../domain/types'
+import type { FakeEdition, FakeMonth, FakeWordKept } from './fakeEditions'
+import { FAKE_MAKERS, FAKE_OUTLETS } from './fakeOutlets'
 
-/** 作り物の資料の本文の字数（出典にできる 200字以上） */
-export const FAKE_BODY_CHARS = 1000
+export { FAKE_BODY_CHARS, fakeCandidateRefOf, fakeMaterialRefOf } from './fakeEditions'
 
-/** 記録から作った入力と、その回の資料の控え（ref → 控え） */
+/** 記録から作った入力と、その回の資料の控え・候補の控え（ref → 控え） */
 export interface FakeInput {
-  input: TopicDraftInput
+  input: WordDraftInput
   materials: Map<string, SourceMaterial>
+  candidates: Map<string, TriggerCandidate>
 }
 
-/** 出典の控えの ref（'c'＋順位2桁＋出典の番号2桁） */
-export const fakeSourceRefOf = (rank: number, index: number): string =>
-  `c${String(rank).padStart(2, '0')}${String(index + 1).padStart(2, '0')}`
+/** 控えの ref と人の印を除いた、組み立てに渡す形 */
+function materialOf(m: FakeWordKept['materials'][number]): SourceMaterial {
+  const { ref, personMark, ...rest } = m
+  void ref
+  void personMark
+  return rest
+}
+
+function candidateOf(c: NonNullable<FakeWordKept['candidate']>): TriggerCandidate {
+  const { ref, ...rest } = c
+  void ref
+  return rest as TriggerCandidate
+}
+
+/** 辞書に無い語の key（控えの辞書に足す語から引く。作り物の key は表記と同じ） */
+function keyOf(kept: FakeWordKept, termId: string, term: string): string {
+  return kept.entries.find((e) => e.termId === termId)?.key ?? term
+}
 
 /**
- * 作り物の記録を、書く係の入力と資料の控えにする（知らない強調の鍵がある記録は投げる。作り物の版の 19位・20位は、コネクタなら断る物と
- * 後の版の記録の見本なので、入力にしない）。dict を渡すと、記録の表記が辞書の表記と同じ用語は termId だけで指す
+ * 作り物の言葉の記録と控えを、書く係の入力と控えにする。dict はその時の辞書（前の版までの束を重ねた今の形に、同じ回の前の下書きで足した
+ * 語を重ねた物）。辞書にある語は termId で、無い語は new で指す
  */
-export function fakeInputOf(topic: Topic, dict?: TermDictionary): FakeInput {
-  const emphasisOf = new Map<string, string[]>()
-  for (const [key, phrases] of Object.entries(topic.emphasis)) {
-    if (!parseEmphasisKey(key)) throw new Error(`作り物の記録 ${topic.id} に知らない強調の鍵「${key}」があります`)
-    emphasisOf.set(key, [...phrases])
-  }
-  const fieldEmphasis: Partial<Record<InputEmphasisField, string[]>> = {}
-  for (const f of INPUT_EMPHASIS_FIELDS) {
-    const v = emphasisOf.get(f)
-    if (v) fieldEmphasis[f] = v
-  }
-  const stakeholders = topic.stakeholders.map((s, i): StakeholderInput => {
-    const e = emphasisOf.get(`stakeholders.${i}.claim`)
-    return {
-      name: s.name,
-      stance: s.stance,
-      stanceNote: s.stanceNote,
-      claim: s.claim,
-      reason: s.reason,
-      ...(e ? { claimEmphasis: e } : {}),
-    }
-  })
-  const timeline = topic.timeline.map((t, i): TimelineInput => {
-    const e = emphasisOf.get(`timeline.${i}.text`)
-    return { when: t.when, text: t.text, ...(e ? { emphasis: e } : {}) }
-  })
-  const terms = topic.terms.map(
-    (t): TermRefInput => (dict?.get(t.termId)?.term === t.term ? { termId: t.termId } : { termId: t.termId, term: t.term }),
-  )
-  const materials = new Map<string, SourceMaterial>()
-  const sources = topic.sources.map((s, i) => {
-    const ref = fakeSourceRefOf(topic.rank, i)
-    materials.set(ref, {
-      url: s.url,
-      title: s.title,
-      published: s.publishedAt,
-      publishedNote: s.publishedNote,
-      bodyChars: FAKE_BODY_CHARS,
-      read: true,
-      ...(s.author !== undefined ? { author: s.author } : {}),
-      ...(s.via !== null ? { via: s.via } : {}),
+export function fakeInputOf(word: WordItem, kept: FakeWordKept, dict: TermDictionary): FakeInput {
+  const refs = (indices: readonly number[]): string[] =>
+    indices.map((i) => {
+      const m = kept.materials[i]
+      if (!m) throw new Error(`作り物の言葉 ${word.id} の refs ${i} の資料の控えがありません`)
+      return m.ref
     })
-    return { ref, outlet: s.outlet }
-  })
-  const input: TopicDraftInput = {
-    rank: topic.rank,
-    rankReason: topic.rankReason,
-    region: topic.region,
-    genre: topic.genre,
-    major: topic.major,
-    headline: topic.headline,
-    summary: topic.summary,
-    conclusion: { ...topic.conclusion },
-    soWhat: { ...topic.soWhat },
-    stakeholders,
-    view: { ...topic.view },
-    timeline,
-    followUp: topic.followUp ? { prev: topicShortId(topic.followUp.prevTopicId), whatsNew: topic.followUp.whatsNew } : null,
-    terms,
-    sources,
-    unverified: [...topic.unverified],
-    ...(Object.keys(fieldEmphasis).length ? { emphasis: fieldEmphasis } : {}),
+  const head: WordTermInput = dict.has(word.termId)
+    ? { termId: word.termId }
+    : {
+        new: {
+          key: keyOf(kept, word.termId, word.word),
+          term: word.word,
+          aliases: [...word.aliases],
+          reading: word.reading,
+          asOf: word.asOf,
+        },
+      }
+  const related = word.related.map(
+    (r): RelatedInput =>
+      dict.has(r.termId)
+        ? { termId: r.termId, line: r.line }
+        : { new: { key: keyOf(kept, r.termId, r.term), term: r.term, aliases: [...r.aliases], line: r.line } },
+  )
+  const now = word.now.map(
+    (p): NowPartInput => (p.t === 'checked' ? { t: 'checked', text: p.text, refs: refs(p.refs) } : { ...p }),
+  )
+  const t = word.trigger
+  if (t.kind !== 'staple' && !kept.candidate) throw new Error(`作り物の言葉 ${word.id} の候補の控えがありません`)
+  const trigger: WordDraftInput['trigger'] =
+    t.kind === 'staple' ? { staple: t.via, from: t.from?.termId ?? null } : (kept.candidate?.ref ?? '')
+  const extraOf = (q: string): string | null => {
+    if (q === word.word) return null
+    const head = `${word.word}（`
+    return q.startsWith(head) && q.endsWith('）') ? q.slice(head.length, -1) : q
   }
-  return { input, materials }
+  const input: WordDraftInput = {
+    rank: word.rank,
+    kind: word.kind,
+    subject: word.subject,
+    field: word.field,
+    word: head,
+    reading: word.reading,
+    asOf: word.asOf,
+    oneLine: word.oneLine,
+    what: word.what,
+    why: word.why,
+    now,
+    view: {
+      stances: word.view.stances.map((s) => ({ name: s.name, lean: s.lean, text: s.text, refs: refs(s.refs) })),
+      split: word.view.split,
+      paths: word.view.paths === null ? null : word.view.paths.map((p) => ({ ...p })),
+      note: word.view.note,
+    },
+    related,
+    trigger,
+    backing: kept.materials.map((m) => m.ref),
+    basis: {
+      what: { by: word.basis.what.by, refs: refs(word.basis.what.refs) },
+      why: { by: word.basis.why.by, refs: refs(word.basis.why.refs) },
+    },
+    aiIsParty: word.interest.includes('ai'),
+    searchExtra: extraOf(word.searchQuery),
+  }
+  const materials = new Map(kept.materials.map((m) => [m.ref, materialOf(m)]))
+  const candidates = new Map(kept.candidate ? [[kept.candidate.ref, candidateOf(kept.candidate)]] : [])
+  return { input, materials, candidates }
 }
 
-/** 組み立ての手がかり（記録の共通の欄・照合の件数は、比べるために作り物の記録から写す） */
+/**
+ * 組み立ての手がかり（記録の共通の欄・照合の件数・AI の知識の時点・前に届けた日は、比べるために作り物の記録から写す）。dict は前の版までの
+ * 束を重ねた今の形、runEntries は同じ回の前の下書きで足した語
+ */
 export function fakeAssembleContextOf(
-  topic: Topic,
-  materials: ReadonlyMap<string, SourceMaterial>,
-  opts: { dict: TermDictionary; recentTopics?: readonly { id: string; threadId: string }[] },
-): AssembleContext {
+  word: WordItem,
+  fi: Pick<FakeInput, 'materials' | 'candidates'>,
+  opts: { dict: TermDictionary; runEntries?: readonly TermEntry[] },
+): WordAssembleContext {
   return {
-    editionId: topic.editionId,
-    runId: topic.runId,
-    model: topic.model,
-    createdAt: topic.createdAt,
-    check: topic.check,
+    editionId: word.editionId,
+    runId: word.runId,
+    model: word.model,
+    createdAt: word.createdAt,
+    aiAsOf: word.aiAsOf,
+    check: word.check,
     dict: opts.dict,
-    recentTopics: opts.recentTopics ?? [],
-    material: (ref) => materials.get(ref) ?? null,
+    runEntries: opts.runEntries ?? [],
+    material: (ref) => fi.materials.get(ref) ?? null,
+    candidate: (ref) => fi.candidates.get(ref) ?? null,
+    prevDate: (termId) => (termId === word.termId ? word.prevDate : null),
+    makers: FAKE_MAKERS,
     outlets: FAKE_OUTLETS,
   }
 }
 
-/** 作り物の記録1本の、入力と組み立ての手がかり */
+/** 作り物の言葉1つの、入力と組み立ての手がかり */
 export interface FakeInputCase {
-  topic: Topic
-  input: TopicDraftInput
-  ctx: AssembleContext
+  word: WordItem
+  input: WordDraftInput
+  ctx: WordAssembleContext
+  /** この言葉が辞書に足す語（作り物の控え。組み立ての termEntries と同じはず） */
+  entries: TermEntry[]
 }
 
-/** 前の版の話題を見る版の数（topic_list_recent の直近3日・6版） */
-export const FAKE_RECENT_EDITIONS = 6
-
 /**
- * 作り物の版（1つの版か、何日分か）の話題の、入力と組み立ての手がかり（版の順）。辞書はその版までの束を重ねた今の形、前の版の話題は
- * その版の前の6版の話題。19位（コネクタなら断る物）・20位（後の版の記録の見本）は入れない
+ * 作り物の版（1つの版か、何日分か）の言葉の、入力と組み立ての手がかり（版の順・版の中は順位の順）。辞書はその版より前の束を重ねた今の形、
+ * 同じ回の前の言葉で足した語は runEntries に渡す（コネクタの topic_save_draft が同じ回の下書きを重ねるのと同じ）
  */
 export function fakeInputCasesOf(src: FakeEdition | FakeMonth): FakeInputCase[] {
   const editions = 'editions' in src ? src.editions : [src]
   const out: FakeInputCase[] = []
   const packs: { entries: readonly TermEntry[] }[] = []
-  editions.forEach((ed, n) => {
-    packs.push(ed.termPack)
+  for (const ed of editions) {
     const dict = dictionaryOf(packs)
-    const recentTopics = editions
-      .slice(Math.max(0, n - FAKE_RECENT_EDITIONS), n)
-      .flatMap((e) => e.topics.map((t) => ({ id: t.id, threadId: t.threadId })))
-    const skip = new Set([ed.scenes.connectorRejects, ed.scenes.newerValues])
-    for (const topic of ed.topics) {
-      if (skip.has(topic.id)) continue
-      const { input, materials } = fakeInputOf(topic, dict)
-      out.push({ topic, input, ctx: fakeAssembleContextOf(topic, materials, { dict, recentTopics }) })
+    const run: TermEntry[] = []
+    for (const word of ed.topics) {
+      const kept = ed.kept[word.id]
+      if (!kept) throw new Error(`作り物の言葉 ${word.id} の控えがありません`)
+      const fi = fakeInputOf(word, kept, applyPack(dict, run))
+      out.push({
+        word,
+        input: fi.input,
+        ctx: fakeAssembleContextOf(word, fi, { dict, runEntries: [...run] }),
+        entries: kept.entries,
+      })
+      run.push(...kept.entries)
     }
-  })
+    packs.push(ed.termPack)
+  }
   return out
-}
-
-/** 記録の用語から辞書を作る（key = 表記。単体テストの作り物の話題（src/test/fixtures/sampleTopic.ts）のように、表記が key の物だけ） */
-export function fakeDictOfTopic(topic: Topic): Map<string, TermEntry> {
-  const entries = topic.terms.map((t): TermEntry => {
-    if (termIdOf(t.term) !== t.termId) throw new Error(`用語「${t.term}」の key は表記ではありません`)
-    return {
-      termId: t.termId,
-      key: t.term,
-      term: t.term,
-      aliases: [...t.aliases],
-      explanation: t.explanation,
-      asOf: t.asOf,
-      rev: 1,
-    }
-  })
-  return dictionaryOf([{ entries }])
 }

@@ -1,30 +1,23 @@
-// 本文の中の用語の印（docs/SPEC.md の 9.・7.1 の「用語」・5.12。■2 の A）。記録には位置を持たず、話題の用語（term・aliases）を欄の文に
-// そのままの文字で照らして付ける（文字をそろえない。強調と同じ）。重なる時は長い方（7.1）。強調と重なってよい（強調はオレンジの太字、
-// 用語の印は点線。どちらも付ける）。記録の文は文のまま区切るだけで、HTML として読まない（4.6）。
-// 付け方（開発。設計: 段階2の 1.12）:
-// - 付ける欄は、詳細に出す順（detailTextFields）。見出し・用語の説明・出典・確かめられなかった点・決まった文には付けない
-// - 1つの話題の中で、語ごとに最初に出る1か所だけ（全部に付けると本文が印だらけになる）
-// - 「知ってる」の語には付けない（下の用語の一覧と同じく、次から出さない。7.4）。知ってる語・もう付けた語も、重なりの決めには加わる
-//   （「国際連合」の中の「国際」に、別の語の印を付けない）
-// - richSegments で、強調（src/domain/emphasis.ts の splitEmphasis と同じ決まり）と用語の印の境で文を区切る（src/features/topic/RichText.tsx）
-// カードの要約には付けない（カードは押すと詳細を開く所で、中に小さな押す所があると押し間違えるため）
-import { firstOccurrence, overlaps } from './emphasis'
+// 本文の中の「進める言葉」の印（作り直しの設計の 3.4 の「本文の中の言葉から進む」。D35）。記録には位置を持たず、候補の語（この言葉の
+// つながる言葉と、端末の30日の内に見出しにした語。表記と別名。src/domain/wordNet.ts の netTermsOf）を欄の文にそのままの文字で照らして付ける
+// （文字をそろえない）。重なる時は長い方。記録の文は文のまま区切るだけで、HTML として読まない（4.6）。
+// 付け方（開発。作り直しの設計の 3.4）:
+// - 付ける欄は、詳細に出す順（wordTextFields）: どういうもの？ → なぜ大事？ → いま世界では の文 → AI の見方（立場の言い分 → 分かれ目 →
+//   進む先の得る物と失う物 → note）。見出し・一言で・読み・つながる言葉の行・出どころ・決まった文・カードには付けない
+// - 1つの詳細の中で、語ごとに最初に出る1か所だけ（全部に付けると本文が印だらけになる）
+// - 見出しの語そのもの（この言葉の表記と別名）には付けない。見出しの語の所は重なりの決めには加わる（「〇〇税」の中の「税」に、別の語の印を
+//   付けない）
+// - 「知ってる」の語にも付ける（進めるのは同じ。段階2の用語の印と違う所）
+// 段階2までの強調（オレンジの太字）は言葉の版で使わない（D24）ので、区切りは印だけ（linkSegments。src/features/topic の LinkedText が描く）
+import type { NetTerm } from './wordNet'
 
-/** 印を付ける欄（key は強調の鍵と同じ形。理由は 'stakeholders.{i}.reason'） */
-export interface TermField {
+/** 印を付ける欄（key は欄の道。'what'・'now.2'・'view.stances.0.text'・'view.paths.1.gain' など） */
+export interface MarkField {
   key: string
   text: string
 }
 
-/** 照らす話題の用語（ShownTopic.terms の一部） */
-export interface TermSurface {
-  termId: string
-  term: string
-  aliases: readonly string[]
-  asOf?: string | null
-}
-
-/** 用語の印1つ（その欄の文の、JS の文字列の位置。start 以上 end 未満） */
+/** 本文の中の言葉の印1つ（その欄の文の、JS の文字列の位置。start 以上 end 未満） */
 export interface TermHit {
   key: string
   start: number
@@ -37,47 +30,39 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const strOf = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
 
 /**
- * 用語の印を付ける欄を、詳細に出す順に並べる（docs/SPEC.md の 9. の並びに足りない所を足した順。設計: 段階2の 1.10）:
- * 結論の補足 → 要約 → 続報の何が新しいか（と、続報の時は経緯の各行）→ だから何？4つ → 当事者の主張と理由（並びの順）→ AI の見解 →
- * 対立見解 → 経緯の各行（続報でない時）。null・空の欄は入れない（決まった文には付けない）。見出し・用語の説明・出典・確かめられなかった点は
- * 入れない。topic は表示用の写し（ShownTopic）
+ * 印を付ける欄を、詳細に出す順に並べる（作り直しの設計の 3.3 の 5〜8）。null・空の欄・point（決まった文）は入れない。word は言葉の写し
+ * （ShownWord）。いま世界では の AI の知識の文は、前置き（アプリが付ける決まった文）を含めない文だけ
  */
-export function detailTextFields(topic: unknown): TermField[] {
-  const out: TermField[] = []
-  if (!isObj(topic)) return out
+export function wordTextFields(word: unknown): MarkField[] {
+  const out: MarkField[] = []
+  if (!isObj(word)) return out
   const push = (key: string, v: unknown) => {
     const text = strOf(v)
     if (text !== null) out.push({ key, text })
   }
-  const timeline = () => {
-    if (!Array.isArray(topic.timeline)) return
-    topic.timeline.forEach((e, i) => push(`timeline.${i}.text`, isObj(e) ? e.text : null))
-  }
-  const followUp = isObj(topic.followUp) ? topic.followUp : null
-  push('conclusion.note', isObj(topic.conclusion) ? topic.conclusion.note : null)
-  push('summary', topic.summary)
-  if (followUp) {
-    push('followUp.whatsNew', followUp.whatsNew)
-    timeline()
-  }
-  const soWhat = isObj(topic.soWhat) ? topic.soWhat : {}
-  for (const k of ['life', 'system', 'world', 'whyNews']) push(`soWhat.${k}`, soWhat[k])
-  if (Array.isArray(topic.stakeholders))
-    topic.stakeholders.forEach((s, i) => {
-      if (!isObj(s)) return
-      push(`stakeholders.${i}.claim`, s.claim)
-      push(`stakeholders.${i}.reason`, s.reason)
+  push('what', word.what)
+  push('why', word.why)
+  if (Array.isArray(word.now))
+    word.now.forEach((p, i) => {
+      if (isObj(p) && (p.t === 'checked' || p.t === 'ai')) push(`now.${i}`, p.text)
     })
-  if (isObj(topic.view) && topic.view.kind === 'opposed') {
-    push('view.aiView', topic.view.aiView)
-    push('view.counterView', topic.view.counterView)
+  const view = isObj(word.view) ? word.view : null
+  if (view) {
+    if (Array.isArray(view.stances)) view.stances.forEach((s, i) => push(`view.stances.${i}.text`, isObj(s) ? s.text : null))
+    push('view.split', view.split)
+    if (Array.isArray(view.paths))
+      view.paths.forEach((p, i) => {
+        if (!isObj(p)) return
+        push(`view.paths.${i}.gain`, p.gain)
+        push(`view.paths.${i}.cost`, p.cost)
+      })
+    push('view.note', view.note)
   }
-  if (!followUp) timeline()
   return out
 }
 
 /** 語の表記と別名（空・重なりを除く） */
-function surfacesOf(t: TermSurface): string[] {
+function surfacesOf(t: { term: string; aliases: readonly string[] }): string[] {
   return [...new Set([t.term, ...t.aliases].filter((s): s is string => typeof s === 'string' && s !== ''))]
 }
 
@@ -88,22 +73,38 @@ function occurrencesOf(text: string, surface: string): { start: number; end: num
   return out
 }
 
+/** 2つの範囲が重なるか */
+const overlaps = (a: { start: number; end: number }, b: { start: number; end: number }): boolean =>
+  a.start < b.end && b.start < a.end
+
+/** 見出しの語（印を付けないが、重なりの決めには加わる） */
+export interface HeadTerm {
+  termId: string
+  term: string
+  aliases: readonly string[]
+}
+
+/** 言葉の写し（ShownWord・NetWord）の見出しの語 */
+export function headTermOf(word: { termId: string; word: string; aliases: readonly string[] }): HeadTerm {
+  return { termId: word.termId, term: word.word, aliases: word.aliases }
+}
+
 /**
- * 欄の文の中の用語の印（fields の順・欄の中は前から）。語ごとに、最初に印の付く1か所だけ。isKnown が true の語（「知ってる」）には付けない。
- * 欄の中の重なりは、長い方を採る（同じ長さなら前の方、それも同じなら terms の並びの前の語）。知ってる語・前の欄でもう付けた語も重なりの
- * 決めには加わり、その所には印を付けない
+ * 欄の文の中の言葉の印（fields の順・欄の中は前から）。語ごとに、最初に印の付く1か所だけ。欄の中の重なりは、長い方を採る（同じ長さなら
+ * 前の方、それも同じなら見出しの語 → terms の並びの前の語）。見出しの語（head）の所には印を付けず、そこに重なる短い語にも付けない。
+ * 前の欄でもう付けた語も重なりの決めには加わり、その所には印を付けない
  */
-export function findTermHits(
-  fields: readonly TermField[],
-  terms: readonly TermSurface[],
-  isKnown: (term: TermSurface) => boolean = () => false,
-): TermHit[] {
-  const known = new Set(terms.filter((t) => isKnown(t)).map((t) => t.termId))
+export function findTermHits(fields: readonly MarkField[], terms: readonly NetTerm[], head?: HeadTerm | null): TermHit[] {
+  const headId = head?.termId ?? null
+  const all: { termId: string; term: string; aliases: readonly string[] }[] = [
+    ...(head ? [head] : []),
+    ...terms.filter((t) => t.termId !== headId),
+  ]
   const done = new Set<string>()
   const out: TermHit[] = []
   for (const field of fields) {
     const candidates: { start: number; end: number; termId: string; order: number }[] = []
-    terms.forEach((t, order) => {
+    all.forEach((t, order) => {
       for (const s of surfacesOf(t))
         for (const at of occurrencesOf(field.text, s)) candidates.push({ ...at, termId: t.termId, order })
     })
@@ -113,7 +114,7 @@ export function findTermHits(
     won.sort((a, b) => a.start - b.start)
     const inField = new Set<string>()
     for (const w of won) {
-      if (known.has(w.termId) || done.has(w.termId) || inField.has(w.termId)) continue
+      if (w.termId === headId || done.has(w.termId) || inField.has(w.termId)) continue
       inField.add(w.termId)
       out.push({ key: field.key, start: w.start, end: w.end, termId: w.termId })
     }
@@ -122,57 +123,34 @@ export function findTermHits(
   return out
 }
 
-/** その欄の用語の印だけ（findTermHits の結果から） */
+/** その欄の印だけ（findTermHits の結果から） */
 export function hitsOf(hits: readonly TermHit[], key: string): TermHit[] {
   return hits.filter((h) => h.key === key)
 }
 
-/** 欄の文の区切り（strong = 強調の所、termId = 用語の印の語（無ければ null）、termStart = その印の頭の区切り） */
-export interface RichSegment {
+/** 欄の文の区切り（termId = 印の語（無ければ null）） */
+export interface LinkSegment {
   text: string
-  strong: boolean
   termId: string | null
-  termStart: boolean
 }
 
 /**
- * 欄の文を、強調と用語の印の境で区切る（つなぐと元の文になる）。強調は語句の最初に出る所（見つからない語句・前の語句と重なる語句は
- * 付けない。splitEmphasis と同じ決まり）。用語の印は hits（その欄の物。重なる印・文の外の印は捨てる）。強調と用語は重なってよく、
- * 強調の中の語・語をまたぐ強調は、境で区切る（1つの印が2つ以上の区切りになる時は、頭の区切りだけ termStart）
+ * 欄の文を、印の境で区切る（つなぐと元の文になる）。hits はその欄の物（重なる印・文の外の印は捨てる。前の方を採る）。印の区切りは1つの
+ * 印に1つ（強調が無くなったので、印の中で区切らない）
  */
-export function richSegments(
-  text: string,
-  phrases: readonly string[] = [],
-  hits: readonly { start: number; end: number; termId: string }[] = [],
-): RichSegment[] {
-  const strong: { start: number; end: number }[] = []
-  for (const p of phrases) {
-    const occ = typeof p === 'string' ? firstOccurrence(text, p) : null
-    if (occ && !strong.some((r) => overlaps(r, occ))) strong.push(occ)
-  }
-  const terms: { start: number; end: number; termId: string }[] = []
+export function linkSegments(text: string, hits: readonly { start: number; end: number; termId: string }[] = []): LinkSegment[] {
+  const marks: { start: number; end: number; termId: string }[] = []
   for (const h of [...hits].sort((a, b) => a.start - b.start)) {
     if (!(h.start >= 0 && h.end <= text.length && h.start < h.end)) continue
-    if (!terms.some((t) => overlaps(t, h))) terms.push({ start: h.start, end: h.end, termId: h.termId })
+    if (!marks.some((m) => overlaps(m, h))) marks.push({ start: h.start, end: h.end, termId: h.termId })
   }
-  const cuts = new Set<number>([0, text.length])
-  for (const r of [...strong, ...terms]) {
-    cuts.add(r.start)
-    cuts.add(r.end)
+  const out: LinkSegment[] = []
+  let at = 0
+  for (const m of marks) {
+    if (m.start > at) out.push({ text: text.slice(at, m.start), termId: null })
+    out.push({ text: text.slice(m.start, m.end), termId: m.termId })
+    at = m.end
   }
-  const points = [...cuts].sort((a, b) => a - b)
-  const out: RichSegment[] = []
-  for (let i = 0; i + 1 < points.length; i++) {
-    const start = points[i]
-    const end = points[i + 1]
-    if (start === end) continue
-    const term = terms.find((t) => t.start <= start && end <= t.end) ?? null
-    out.push({
-      text: text.slice(start, end),
-      strong: strong.some((r) => r.start <= start && end <= r.end),
-      termId: term?.termId ?? null,
-      termStart: term !== null && term.start === start,
-    })
-  }
+  if (at < text.length) out.push({ text: text.slice(at), termId: null })
   return out
 }

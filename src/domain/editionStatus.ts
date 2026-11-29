@@ -7,8 +7,9 @@
 //   （届く時刻の案内）で足りる。最初の版が届く前の日に「まだ届いていません」を並べない。段階3の設計の 3.3）。版の記録が新しい形の
 //   物だけの時（出せる版が無い）は出す（届いているのに「まだ版はありません」とは言わない。設計: 段階2の 1.7 の 0. と 3.・1.21）
 // - 「まだ届いていません」は枠の時刻の30分後から、同期が落ち着いている時だけ（オフラインで起動した時に一瞬でも出さない。設計: 段階2の 8. の 5）
-// 言葉は D9 のとおり静かに（role="status" にしない・知らせない）。文はこのファイルに置き、画面の言葉（src/features/top/texts.ts）から
-// 読み直す（domain は画面のファイルを読まない）
+// 言葉は D9 のとおり静かに（role="status" にしない・知らせない。電話への知らせ（W8）は版ができた時だけで、この1行とは別）。文はこのファイルに
+// 置き、画面の言葉（src/features/top/texts.ts）から読み直す（domain は画面のファイルを読まない）。作れなかった理由の言葉は
+// src/domain/fixedTexts.ts の REASON_KIND_LABELS（言葉の版で no-sources を「確かめの済んだ言葉が足りない」に替えた。作り直しの設計の 2.4）
 import { editionFailedText, editionNameText, editionSlotText, FIXED_TEXTS } from './fixedTexts'
 import { editionIdOf, parseEditionId } from './ids'
 import { latestSlotAt, slotTimeMs } from './jst'
@@ -80,7 +81,7 @@ export interface EditionStatusInput {
   fails: readonly { id: string; editionId: string; reasonKind: string; createdAt: number }[]
   /** 出している版（opened.view が ready の版。無ければ null） */
   shownId: string | null
-  /** 付いていく時に、出している版より新しく、話題がそろうのを待っている版（opened.waiting） */
+  /** 付いていく時に、出している版より新しく、言葉がそろうのを待っている版（opened.waiting） */
   waitingId: string | null
   /** 同期が落ち着いているか（syncSettled） */
   syncSettled: boolean
