@@ -84,8 +84,8 @@ export const PWA_ICONS = [
 export const PWA_MANIFEST = {
   name: 'Topic Studio',
   short_name: 'Topic Studio',
-  // 説明の言葉は作者が確かめた（docs/SPEC.md の 14.6・14.8）
-  description: '知っておきたい世の中の話題を、1日2回の版で',
+  // 説明の言葉（docs/SPEC.md の 14.6・14.8）。言葉の版（作り直しの設計の 9.2 の W3c）で「知っておきたい世の中の話題を、1日2回の版で」から替えた
+  description: 'その日の話題を読み解く言葉を、1日2回の版で',
   lang: 'ja',
   // アイコン（黒地にオレンジの点の「TS」）と起動アニメーションのダークの地の色（NS・DS と同じ黒）。ホーム画面から開いた時に
   // 端末が一瞬出す無地の画面もこの色にして、アニメーションにつなげる（docs/SPEC.md の 14.2）。ウインドウの枠の色は、開いた後は外観に合わせる

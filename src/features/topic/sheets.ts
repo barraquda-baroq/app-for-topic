@@ -7,7 +7,12 @@
 // どこに出すか（S・M は下からのシート、L は右のパネル。差し込み口が無ければ真ん中の小さな画面）は src/features/topic/TopicHost.tsx が
 // 決める。L のトップは右に PanelSlot（差し込み口）を置き、出ている間だけ usePanelSlots に入る。
 // 言葉の版（作り直しの設計の 3.1・3.2。W3a）で、L の一覧が1列になったので、パネルの側を「右」の1つにした（段階2の ■7 の「開いたカードと
-// 反対の列に重ねる」は列が1つになって成り立たない）。言葉から言葉へ進む時の「来た道」を state に持つのは W3b
+// 反対の列に重ねる」は列が1つになって成り立たない）。
+// 言葉から言葉へ（作り直しの設計の 3.4。W3b）: 詳細の中から別の言葉の詳細へ進む時（stepTo）は、履歴を増やさずに置き換え、state.sheet の
+// trail に来た道（それまでに開いていた言葉の id。古い順・TRAIL_MAX の10まで。あふれたら古い方から捨てる）を足す。「← 〇〇へ戻る」
+// （stepBack）は trail の最後の言葉を開き、trail から外す（これも置き換え）。カードなど詳細の外から開く（openTopic）と trail は空に戻る。
+// ［×］・Esc・背景・OS の戻るは今のまま閉じる（履歴を1つ戻すので、来た道ごと消える）。trail は空の時は state に置かない（段階2からの
+// 形のまま読めるように）。来た道は履歴の state だけに置き、端末の保存・localStorage・ストアには書かない（進んだ事を記録しない。D21）
 import { createElement, useContext, useLayoutEffect, useMemo, useRef, type JSX } from 'react'
 import { UNSAFE_DataRouterContext, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
@@ -15,12 +20,19 @@ import { create, type StoreApi, type UseBoundStore } from 'zustand'
 /** L で詳細を出す側（いつも右。作り直しの設計の 3.1） */
 export type PanelSide = 'right'
 
-/** 履歴の state.sheet。side は L でパネルを出す側（差し込み口の無い画面は null = L でも真ん中の小さな画面） */
+/**
+ * 履歴の state.sheet。side は L でパネルを出す側（差し込み口の無い画面は null = L でも真ん中の小さな画面）。trail は言葉から言葉へ
+ * 進んできた来た道（それまでに開いていた言葉の id。古い順・10まで。進んできていない時は無い）
+ */
 export interface TopicSheetState {
   kind: 'topic'
   id: string
   side: PanelSide | null
+  trail?: readonly string[]
 }
+
+/** 来た道に持つ言葉の数（作り直しの設計の 3.4） */
+export const TRAIL_MAX = 10
 
 /**
  * このページの読み込みの印。詳細を開いた時に state に一緒に置き、読み込み直した後に残った state.sheet と見分ける
@@ -37,7 +49,19 @@ export interface SheetHistoryState {
 
 const PANEL_SIDES: readonly PanelSide[] = ['right']
 
-/** 履歴の state から、開いている詳細（無い・形の違う物は null） */
+/** 来た道の形をそろえる（文字の id だけ・空を除く・後ろから TRAIL_MAX まで。形の違う物は []） */
+function trailOf(v: unknown): string[] {
+  if (!Array.isArray(v)) return []
+  return v.filter((x): x is string => typeof x === 'string' && x !== '').slice(-TRAIL_MAX)
+}
+
+/** 詳細の印を作る（trail が空なら置かない） */
+function sheetOfParts(id: string, side: PanelSide | null, trail: readonly string[]): TopicSheetState {
+  const t = trailOf(trail)
+  return t.length ? { kind: 'topic', id, side, trail: t } : { kind: 'topic', id, side }
+}
+
+/** 履歴の state から、開いている詳細（無い・形の違う物は null。来た道の形の違う物は無い物にする） */
 export function sheetOf(state: unknown): TopicSheetState | null {
   if (!state || typeof state !== 'object') return null
   const sheet = (state as SheetHistoryState).sheet as unknown
@@ -45,7 +69,7 @@ export function sheetOf(state: unknown): TopicSheetState | null {
   const s = sheet as Partial<TopicSheetState>
   if (s.kind !== 'topic' || typeof s.id !== 'string' || s.id === '') return null
   const side = PANEL_SIDES.includes(s.side as PanelSide) ? (s.side as PanelSide) : null
-  return { kind: 'topic', id: s.id, side }
+  return sheetOfParts(s.id, side, trailOf(s.trail))
 }
 
 /** その詳細の印が、このページの読み込みの後に開いた物か（読み込み直す前の物でないか） */
@@ -53,9 +77,13 @@ export function openedOnThisPage(state: unknown): boolean {
   return Boolean(state && typeof state === 'object' && (state as SheetHistoryState).sheetPage === PAGE_ID)
 }
 
-/** navigate の state にそのまま渡す物（開発用のフック・テストも使う） */
-export function sheetState(wordId: string, side: PanelSide | null): { sheet: TopicSheetState; sheetPage: string } {
-  return { sheet: { kind: 'topic', id: wordId, side }, sheetPage: PAGE_ID }
+/** navigate の state にそのまま渡す物（開発用のフック・テストも使う。trail は来た道で、空なら置かない） */
+export function sheetState(
+  wordId: string,
+  side: PanelSide | null,
+  trail: readonly string[] = [],
+): { sheet: TopicSheetState; sheetPage: string } {
+  return { sheet: sheetOfParts(wordId, side, trail), sheetPage: PAGE_ID }
 }
 
 /** 履歴の state から詳細の印を外した物（ほかの物は残す） */
@@ -100,10 +128,17 @@ export interface TopicSheetApi {
   /** 開いている詳細（無ければ null） */
   current: TopicSheetState | null
   /**
-   * 開く（もう開いている時は置き換え。履歴を増やさない）。side を渡さない時は、もう開いている詳細の側のまま（言葉から言葉へ進む時に
-   * パネルが真ん中の小さな画面に替わらないように）、開いていなければ null
+   * 開く（もう開いている時は置き換え。履歴を増やさない。来た道は空に戻す）。side を渡さない時は、もう開いている詳細の側のまま
+   * （パネルが真ん中の小さな画面に替わらないように）、開いていなければ null
    */
   openTopic: (wordId: string, opts?: { side?: PanelSide | null }) => void
+  /**
+   * 詳細の中から別の言葉の詳細へ進む（言葉から言葉へ。置き換え・側はそのまま・今の言葉を来た道の後ろに足す（10まで））。詳細が開いて
+   * いない時は openTopic と同じ。今の言葉と同じ id なら何もしない
+   */
+  stepTo: (wordId: string) => void
+  /** 来た道の最後の言葉へ戻る（置き換え・その言葉を来た道から外す）。来た道が無ければ何もしない */
+  stepBack: () => void
   /** 閉じる（履歴を1つ戻す。戻る物が無ければ state.sheet を外して置き換え） */
   closeTopic: () => void
 }
@@ -125,6 +160,25 @@ export function useTopicSheet(): TopicSheetApi {
         const state: SheetHistoryState = { ...withoutSheet(loc.state), ...sheetState(wordId, side) }
         void navigate({ pathname: loc.pathname, search: loc.search }, { state, replace: open !== null })
       },
+      stepTo: (wordId: string) => {
+        const loc = currentLocation()
+        const open = sheetOf(loc.state)
+        if (open?.id === wordId || wordId === '') return
+        const trail = open ? [...(open.trail ?? []), open.id] : []
+        const state: SheetHistoryState = { ...withoutSheet(loc.state), ...sheetState(wordId, open?.side ?? null, trail) }
+        void navigate({ pathname: loc.pathname, search: loc.search }, { state, replace: open !== null })
+      },
+      stepBack: () => {
+        const loc = currentLocation()
+        const open = sheetOf(loc.state)
+        const trail = open?.trail ?? []
+        if (!open || !trail.length) return
+        const state: SheetHistoryState = {
+          ...withoutSheet(loc.state),
+          ...sheetState(trail[trail.length - 1], open.side, trail.slice(0, -1)),
+        }
+        void navigate({ pathname: loc.pathname, search: loc.search }, { state, replace: true })
+      },
       closeTopic: () => {
         const loc = currentLocation()
         if (!sheetOf(loc.state)) return
@@ -143,8 +197,13 @@ export function useTopicSheet(): TopicSheetApi {
   const open = sheetOf(location.state)
   const id = open?.id ?? null
   const side = open?.side ?? null
+  // 来た道は、中身で比べる
+  const trailKey = JSON.stringify(open?.trail ?? [])
   // 中身が同じなら同じ物を返す（受け取る側の useEffect が、行き先が変わるたびに動かないように）
-  const current = useMemo<TopicSheetState | null>(() => (id === null ? null : { kind: 'topic', id, side }), [id, side])
+  const current = useMemo<TopicSheetState | null>(
+    () => (id === null ? null : sheetOfParts(id, side, JSON.parse(trailKey) as string[])),
+    [id, side, trailKey],
+  )
   return useMemo(() => ({ current, ...actions }), [current, actions])
 }
 

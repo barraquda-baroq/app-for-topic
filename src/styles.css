@@ -161,8 +161,9 @@
   --shadow: 0 1px 2px rgb(30 30 40 / 6%), 0 4px 16px rgb(30 30 40 / 6%);
   --shadow-sm: 0 1px 2px rgb(30 30 40 / 4%);
   --shadow-lg: 0 10px 40px rgb(20 20 30 / 22%);
-  /* 本文の強調（オレンジの字。.emph だけで使う）。5つの地（--bg・--surface・--surface-2・--surface-3・--accent-soft）で 4.5:1 を
-     守るいちばん明るい所（10. の例の #ad5d00 は --bg で 4.47 と落ちる。設計: 段階2の 3.2。■1 で確かめる） */
+  /* 段階2までの本文の強調（オレンジの字）。5つの地（--bg・--surface・--surface-2・--surface-3・--accent-soft）で 4.5:1 を守るいちばん
+     明るい所（10. の例の #ad5d00 は --bg で 4.47 と落ちる。設計: 段階2の 3.2。■1 で確かめた）。言葉の版は強調を使わない（D24）ので、
+     今はどの規則も使わない（.emph の規則は W3b で消した。src/screensCss.test.ts） */
   --emphasis: #9a5200;
   color-scheme: light;
 }
@@ -348,13 +349,6 @@ h4 {
   font-variant-numeric: tabular-nums;
   /* 読み込んでいない太さ（700 など）を端末が太らせると字がにじむので、太らせない */
   font-synthesis-weight: none;
-}
-
-/* 本文の強調（D24・docs/SPEC.md の 5.12・9.）: オレンジの字＋太字（作者が A を選んだ。2026-11-15）。色だけに頼らず太字も付ける。
-   付けるのは src/features/topic/RichText.tsx の <strong class="emph"> だけ。--emphasis を使うのはこの規則だけ（src/screensCss.test.ts） */
-.emph {
-  color: var(--emphasis);
-  font-weight: 700;
 }
 
 /* ===== レイアウト ===== */

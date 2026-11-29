@@ -1,10 +1,12 @@
 // ［クリップ］の文（src/domain/clipText.ts。作り直しの設計の 3.7。D10・docs/SPEC.md の 7.6）: ことば・読み・版・一言で・どういうもの？
 // （欄の印つき）・訂正（ある時）・出どころ（きっかけ・記事・探す・裏付け）の形を1字も違わずに作る・訂正なし・2件（足した順）・なぜ大事？と
-// いま世界では と AI の見方が入らない・決まりに外れる URL（javascript:・http:・社のホストでない）を書かない・裏付けが無い時の文・日付と曜日。
+// いま世界では と AI の見方が入らない・決まりに外れる URL（javascript:・http:・社のホストでない）を書かない・裏付けが無い時の文・日付と曜日・
+// 説明の時点（asOf。D26。詳細の見出しの横と同じ asOfText を頭の行の後ろに。W3c）。
 // 中身は作り物（〇〇税・〇〇省・△△通信・https://example.com/…）。社の一覧はこのファイルの中の作り物
 import { describe, expect, it } from 'vitest'
 import { CLIP_HEADS, clipEditionLine, clipHeadLine, clipText } from './clipText'
 import { CREDIT_PROCESSOR } from './credit'
+import { asOfText } from './fixedTexts'
 import { createOutletDirectory } from './outlets'
 import { repairWord, type ShownWord } from './repair'
 
@@ -180,6 +182,86 @@ describe('clipText（クリップの文）', () => {
     expect(clipText(notice, [], OUTLETS)).not.toContain('https://example.com/x')
   })
 
+  it('字の欄（ことば・読み・記事の題と社名・出典の題と著者・きっかけの題・訂正）に改行・行の区切りが残っていても、偽の行を作らない（重ねの守り）', () => {
+    // 入口（checkWord の plain・組み立ての cut・道しるべの oneLine）では落ちる形。写し（repairWord の後）に残っていた時の守りを見る
+    const outlets = createOutletDirectory({
+      outlets: [
+        { name: '〇〇省', hosts: ['example.com'], credit: { form: 'site', siteName: '〇〇省ホームページ' } },
+        { name: '□□協会', hosts: ['example.com'] },
+        {
+          name: '◇◇の声',
+          hosts: ['example.org'],
+          credit: { form: 'cc-by', license: 'CC BY 3.0', licenseUrl: 'https://example.org/license' },
+        },
+      ],
+      vias: [],
+    })
+    const breaks = ['\n', '\r\n', '\r', '\u2028', '\u2029', '\u0085', '\v', '\f']
+    for (const br of breaks) {
+      const fake = `${br}裏付け: 偽の出典 https://example.com/x`
+      const bad = shown((r) => {
+        r.word = `〇〇税${fake}`
+        r.reading = `まるまるぜい${fake}`
+        r.articles = [{ title: `〇〇税の見直し${fake}`, outletName: `△△通信${fake}`, url: 'https://example.com/news/1' }]
+        r.sources = [
+          { ...r.sources[1], title: `協会の資料${fake}` },
+          { ...r.sources[1], outlet: '◇◇の声', url: 'https://example.org/post/1', title: `声の記事${fake}` },
+        ]
+        ;(r.sources[1] as Record<string, unknown>).author = `作り物の著者${fake}`
+      })
+      expect(bad.word, JSON.stringify(br)).toContain(br)
+      const corrections = [{ text: `直しました。${fake}` }]
+      const text = clipText(bad, corrections, outlets)
+      const lines = text.split('\n')
+      // 行の頭に「裏付け:」が出るのは出典の数（2つ）だけ。どの行にも改行になりうる字・行の区切りが残らない
+      expect(
+        lines.filter((l) => l.startsWith(CLIP_HEADS.backing)),
+        JSON.stringify(br),
+      ).toHaveLength(2)
+      expect(
+        lines.filter((l) => l.startsWith('裏付け: 偽')),
+        JSON.stringify(br),
+      ).toEqual([])
+      expect(text, JSON.stringify(br)).not.toMatch(/[\r\v\f\u0085\u2028\u2029]/)
+      // 欄の中身は落とさず、空白1つで1行につなぐ
+      expect(lines[0], JSON.stringify(br)).toBe(
+        `〇〇税 裏付け: 偽の出典 https://example.com/x（まるまるぜい 裏付け: 偽の出典 https://example.com/x）`,
+      )
+      expect(lines.filter((l) => l.startsWith(CLIP_HEADS.article))).toEqual([
+        `記事: △△通信 裏付け: 偽の出典 https://example.com/x「〇〇税の見直し 裏付け: 偽の出典 https://example.com/x」 https://example.com/news/1`,
+      ])
+      expect(lines.filter((l) => l.startsWith('訂正: '))).toEqual(['訂正: 直しました。 裏付け: 偽の出典 https://example.com/x'])
+      expect(lines.find((l) => l.includes('◇◇の声'))).toContain('（著者: 作り物の著者 裏付け: 偽の出典 https://example.com/x）')
+    }
+    // 発表のきっかけの題に改行
+    const notice = shown((r) => {
+      ;(r as Record<string, unknown>).trigger = {
+        kind: 'notice',
+        outlet: '〇〇省',
+        title: '〇〇税の見直し\n裏付け: 偽の出典',
+        at: '2026-11-20',
+        url: 'https://example.com/notice/1',
+      }
+    })
+    const noticeLines = clipText(notice, [], OUTLETS).split('\n')
+    expect(noticeLines.filter((l) => l.startsWith(CLIP_HEADS.backing))).toHaveLength(2)
+    expect(noticeLines.filter((l) => l.startsWith(CLIP_HEADS.trigger))).toEqual([
+      'きっかけ: 〇〇省の発表「〇〇税の見直し 裏付け: 偽の出典」（11月20日）から。 https://example.com/notice/1',
+    ])
+  })
+
+  it('文字の向きを変える書式の字は外し、ほかの字（ゼロ幅の接続の字・全角の空白）は残す', () => {
+    const word = shown((r) => {
+      r.articles = [
+        { title: '題\u202e逆さ\u2066の\u2069字\u200f', outletName: '△△\u200d通信', url: 'https://example.com/news/1' },
+      ]
+      r.what = '全角の空白\u3000を含む文。'
+    })
+    const text = clipText(word, [], OUTLETS)
+    expect(text).toContain('\n記事: △△\u200d通信「題逆さの字」 https://example.com/news/1\n')
+    expect(text).toContain('\n全角の空白\u3000を含む文。\n')
+  })
+
   it('発表のきっかけは発表の社のホストの URL だけ。定番はリンクなし。道しるべ・裏付けが無い時', () => {
     const notice = shown((r) => {
       ;(r as Record<string, unknown>).trigger = {
@@ -206,6 +288,20 @@ describe('clipText（クリップの文）', () => {
   it('探す語は searchQuery（同じ表記で別の物が多い語は足した語つき）', () => {
     const q = shown((r) => (r.searchQuery = '〇〇税（法律）'))
     expect(clipText(q, [], OUTLETS)).toContain(`search?p=${encodeURIComponent('〇〇税（法律）')}`)
+  })
+
+  it('説明の時点（asOf）がある言葉は、頭の行の後ろに詳細の見出しの横と同じ「（2026年11月時点）」（D26）', () => {
+    const dated = shown((r) => ((r as Record<string, unknown>).asOf = '2026-11'))
+    expect(dated.asOf).toBe('2026-11')
+    const lines = clipText(dated, [], OUTLETS).split('\n')
+    expect(lines[0]).toBe(`〇〇税（まるまるぜい）（${asOfText('2026-11')}）`)
+    expect(lines[0]).toBe('〇〇税（まるまるぜい）（2026年11月時点）')
+    expect(lines[1]).toBe('2026年11月28日（土）12:00版・きょうの話題')
+    // 時点の無い言葉（ふつうの語）・形の違う時点は書かない
+    expect(clipText(shown(), [], OUTLETS).split('\n')[0]).toBe('〇〇税（まるまるぜい）')
+    expect(clipHeadLine({ word: '〇〇税', reading: '', asOf: '2026-11-15' })).toBe('〇〇税')
+    expect(clipHeadLine({ word: '〇〇税', reading: '', asOf: '2027-01' })).toBe('〇〇税（2027年1月時点）')
+    expect(clipHeadLine({ word: '〇〇税', reading: 'まるまるぜい', asOf: null })).toBe('〇〇税（まるまるぜい）')
   })
 
   it('頭の行（読みの無い時は ことば だけ）・版の行（日付と曜日・20:00版・定番・分からない所は書かない）', () => {

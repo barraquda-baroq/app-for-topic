@@ -1,5 +1,6 @@
 // 版の一覧（#/editions。docs/SPEC.md の 9.・4.7。設計: 段階2の 1.8）: 枠を新しい順に1行ずつ。版の記録がある行だけ押せて前の版 #/e/{id} へ、
-// 受け取り中・新しい形の記録・作れなかった（理由の種類の言葉と短い理由の文）・届いていない、の言葉。記録が1つも無ければ「まだ版は
+// 受け取り中・新しい形の記録・作れなかった（理由の種類の言葉と短い理由の文）・届いていない、の言葉。版の記録がある行は見出しの語を順位の
+// 順に3つまで「・」でつなぎ、残りは「ほか n語」（作り直しの設計の 3.5。W3c）。記録が1つも無ければ「まだ版は
 // ありません」。いちばん上の「いちばん新しい版を見る」。同期が落ち着いているか（syncSettled）・時刻を editionRows に渡し、版の記録が
 // 変わると読み直す。開いている版は変えない。
 // 行の決め方（いちばん古い記録の枠から・いちばん新しい枠の30分・受け取り中は鍵だけ）はストアのテスト（src/store/appStore.test.ts）で確かめる
@@ -22,7 +23,7 @@ const T_2040 = Date.parse('2026-11-15T20:40:00+09:00')
 
 const ROWS: EditionRow[] = [
   { date: '2026-11-15', slot: '20', kind: 'missing' },
-  { date: '2026-11-15', slot: '12', kind: 'edition', editionId: '2026-11-15-12', receiving: true },
+  { date: '2026-11-15', slot: '12', kind: 'edition', editionId: '2026-11-15-12', receiving: true, words: ['〇〇税', '△△条約'] },
   { date: '2026-11-14', slot: '20', kind: 'newer', editionId: '2026-11-14-20' },
   {
     date: '2026-11-14',
@@ -32,7 +33,14 @@ const ROWS: EditionRow[] = [
     reason: '使用量の上限に届いたため、この回は版を作れませんでした',
   },
   { date: '2026-11-13', slot: '20', kind: 'failed', reasonKind: 'something-new', reason: null },
-  { date: '2026-11-13', slot: '12', kind: 'edition', editionId: '2026-11-13-12', receiving: false },
+  {
+    date: '2026-11-13',
+    slot: '12',
+    kind: 'edition',
+    editionId: '2026-11-13-12',
+    receiving: false,
+    words: ['〇〇税', '△△条約', '□□', '◇◇', '☆☆'],
+  },
 ]
 
 function setRows(rows: EditionRow[]) {
@@ -85,15 +93,18 @@ describe('行', () => {
       '2026-11-13-20',
       '2026-11-13-12',
     ])
+    // 版の名前と語の並びの間は、読み上げだけの「、」（見た目は間を空けるだけ）
     expect(rows.map((r) => r.textContent)).toEqual([
       '11/15（日）20:00版届いていません',
-      '11/15（日）12:00版受け取り中',
+      '11/15（日）12:00版、〇〇税・△△条約受け取り中',
       '11/14（土）20:00版新しい形の記録（アプリを更新してください）',
       '11/14（土）12:00版作れませんでした（使用量の上限）使用量の上限に届いたため、この回は版を作れませんでした',
       // 知らない理由の種類は「そのほか」、短い理由の文が空（null）の時は書かない
       '11/13（金）20:00版作れませんでした（そのほか）',
-      '11/13（金）12:00版',
+      '11/13（金）12:00版、〇〇税・△△条約・□□ ほか2語',
     ])
+    expect(rows[5].querySelector('.editions-row-words')?.textContent).toBe('〇〇税・△△条約・□□ ほか2語')
+    expect(rows[1].querySelector('.editions-row-words')?.textContent).toBe('〇〇税・△△条約')
     // 種類ごとの見た目はクラスで分ける（data-kind を CSS で選ばない）
     expect(rows[3].className).toBe('editions-row is-failed')
     expect(rows[1].className).toBe('editions-row is-receiving')
@@ -113,10 +124,19 @@ describe('行', () => {
       null,
       '/e/2026-11-13-12',
     ])
-    expect(links[1]!.textContent).toBe('11/15（日）12:00版受け取り中')
+    expect(links[1]!.textContent).toBe('11/15（日）12:00版、〇〇税・△△条約受け取り中')
     fireEvent.click(links[5]!)
     expect(router.state.location.pathname).toBe('/e/2026-11-13-12')
     expect(screen.getByText('前の版の画面')).toBeTruthy()
+  })
+
+  it('語がまだ端末に無い版（受け取り中で1語も届いていない）は、版の名前だけ（区切りも書かない）', async () => {
+    setRows([{ date: '2026-11-15', slot: '12', kind: 'edition', editionId: '2026-11-15-12', receiving: true, words: [] }])
+    renderPage()
+    await waitFor(() => expect(rowsOf()).toHaveLength(1))
+    expect(rowsOf()[0].textContent).toBe('11/15（日）12:00版受け取り中')
+    expect(rowsOf()[0].querySelector('.editions-row-words')).toBeNull()
+    expect(rowsOf()[0].querySelector('.visually-hidden')).toBeNull()
   })
 
   it('いちばん上の「いちばん新しい版を見る」はトップへ', async () => {

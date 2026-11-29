@@ -1,7 +1,9 @@
 // 言葉の詳細の開け閉めと履歴（docs/SPEC.md の 9.・14.5。設計: 段階2の 2.）: 開くと同じ行き先を state.sheet 付きで積み、閉じると1つ戻る。
 // もう開いている時は置き換え（履歴を増やさない。side を渡さなければ開いていた側のまま）。L のパネルの側は 'right' の1つ（作り直しの設計の
 // 3.1。段階2の列の 'jp'・'world' は知らない側として null に読む）。同じ所で2回閉じても2つ戻らない。読み込み直した後の
-// state.sheet は残して読め（TopicHost が開き直す）、戻る物が無ければ印を外して置き換える。差し込み口は出ている間だけ usePanelSlots に入る
+// state.sheet は残して読め（TopicHost が開き直す）、戻る物が無ければ印を外して置き換える。差し込み口は出ている間だけ usePanelSlots に入る。
+// 言葉から言葉へ（作り直しの設計の 3.4。W3b）: 詳細の中から進む（stepTo）と置き換えで来た道（trail）に今の言葉を足し（10まで。あふれたら
+// 古い方から）、戻る（stepBack）と最後の言葉を開いて来た道から外す。カードなどから開く（openTopic）と来た道は空。閉じると来た道ごと消える
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { createElement, type JSX } from 'react'
 import { createHashRouter, createMemoryRouter, RouterProvider, type InitialEntry } from 'react-router-dom'
@@ -9,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   openedOnThisPage,
   PAGE_ID,
+  TRAIL_MAX,
   PanelSlot,
   resetSheetsForTests,
   sheetOf,
@@ -103,6 +106,98 @@ describe('開く・閉じる（履歴）', () => {
     // 同じ話題・同じ列で置き換えても、current は同じ物
     await act(async () => api().openTopic('topic-a', { side: 'right' }))
     expect(api().current).toBe(opened.current)
+  })
+})
+
+describe('来た道（言葉から言葉へ。作り直しの設計の 3.4）', () => {
+  it('詳細の中から進む（stepTo）と置き換え（履歴を増やさない）で、来た道に今の言葉を足す。側はそのまま。戻る（stepBack）と最後の言葉へ', async () => {
+    const router = renderAt(['/'])
+    await act(async () => api().openTopic('w-a', { side: 'right' }))
+    expect(api().current).toEqual({ kind: 'topic', id: 'w-a', side: 'right' })
+    await act(async () => api().stepTo('w-b'))
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(api().current).toEqual({ kind: 'topic', id: 'w-b', side: 'right', trail: ['w-a'] })
+    expect(openedOnThisPage(router.state.location.state)).toBe(true)
+    await act(async () => api().stepTo('w-c'))
+    expect(api().current).toEqual({ kind: 'topic', id: 'w-c', side: 'right', trail: ['w-a', 'w-b'] })
+    await act(async () => api().stepBack())
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(api().current).toEqual({ kind: 'topic', id: 'w-b', side: 'right', trail: ['w-a'] })
+    await act(async () => api().stepBack())
+    // 来た道が空になると、state に trail を置かない（段階2からの形）
+    expect(sheetOf(router.state.location.state)).toEqual({ kind: 'topic', id: 'w-a', side: 'right' })
+    // 来た道が無い時の stepBack は何もしない
+    const key = router.state.location.key
+    await act(async () => api().stepBack())
+    expect(router.state.location.key).toBe(key)
+    // ［×］・Esc（closeTopic）は今のまま1つ戻る: 開く前の一覧へ（進んだ分の履歴は無い）
+    await act(async () => api().closeTopic())
+    expect(router.state.location.key).toBe('default')
+    expect(sheetOf(router.state.location.state)).toBeNull()
+  })
+
+  it('来た道は10まで（あふれたら古い方から捨てる）。同じ言葉へは進まない', async () => {
+    renderAt(['/'])
+    await act(async () => api().openTopic('w-0', { side: null }))
+    for (let i = 1; i <= TRAIL_MAX + 2; i++) await act(async () => api().stepTo(`w-${i}`))
+    expect(TRAIL_MAX).toBe(10)
+    const now = api().current!
+    expect(now.id).toBe(`w-${TRAIL_MAX + 2}`)
+    expect(now.trail).toEqual(Array.from({ length: TRAIL_MAX }, (_, i) => `w-${i + 2}`))
+    await act(async () => api().stepTo(now.id))
+    expect(api().current).toBe(now)
+  })
+
+  it('カードなど詳細の外から開く（openTopic）と、来た道は空に戻る。閉じると来た道ごと消え、OS の戻るでも閉じる', async () => {
+    const router = renderAt(['/'])
+    await act(async () => api().openTopic('w-a', { side: 'right' }))
+    await act(async () => api().stepTo('w-b'))
+    await act(async () => api().openTopic('w-c'))
+    expect(api().current).toEqual({ kind: 'topic', id: 'w-c', side: 'right' })
+    await act(async () => api().stepTo('w-d'))
+    expect(api().current?.trail).toEqual(['w-c'])
+    await act(async () => router.navigate(-1))
+    expect(api().current).toBeNull()
+    expect(router.state.location.key).toBe('default')
+  })
+
+  it('詳細が開いていない時の stepTo は、開くのと同じ（来た道は空）', async () => {
+    const router = renderAt(['/catch-up'])
+    await act(async () => api().stepTo('w-a'))
+    expect(router.state.historyAction).toBe('PUSH')
+    expect(api().current).toEqual({ kind: 'topic', id: 'w-a', side: null })
+  })
+
+  it('来た道の形をそろえる（文字の id だけ・空を除く・後ろから10まで。形の違う物は無い物）。sheetState に来た道を渡せる', () => {
+    expect(sheetOf({ sheet: { kind: 'topic', id: 'a', side: null, trail: ['x', '', 3, null, 'y'] } })).toEqual({
+      kind: 'topic',
+      id: 'a',
+      side: null,
+      trail: ['x', 'y'],
+    })
+    expect(sheetOf({ sheet: { kind: 'topic', id: 'a', side: null, trail: 'x' } })).toEqual({ kind: 'topic', id: 'a', side: null })
+    const long = Array.from({ length: 15 }, (_, i) => `t${i}`)
+    expect(sheetOf({ sheet: { kind: 'topic', id: 'a', side: null, trail: long } })?.trail).toEqual(long.slice(-10))
+    expect(sheetState('a', 'right', ['x'])).toEqual({
+      sheet: { kind: 'topic', id: 'a', side: 'right', trail: ['x'] },
+      sheetPage: PAGE_ID,
+    })
+    expect(sheetState('a', 'right', [])).toEqual({ sheet: { kind: 'topic', id: 'a', side: 'right' }, sheetPage: PAGE_ID })
+  })
+
+  it('stepTo・stepBack も描き直しても同じ物。来た道が同じなら current は同じ物', async () => {
+    renderAt(['/'])
+    const first = api()
+    await act(async () => api().openTopic('w-a'))
+    await act(async () => api().stepTo('w-b'))
+    const stepped = api()
+    expect(stepped.stepTo).toBe(first.stepTo)
+    expect(stepped.stepBack).toBe(first.stepBack)
+    // 同じ言葉・同じ来た道で置き換えても、current は同じ物
+    await act(async () => api().openTopic('w-b'))
+    await act(async () => api().openTopic('w-a'))
+    await act(async () => api().stepTo('w-b'))
+    expect(api().current).toEqual(stepped.current)
   })
 })
 

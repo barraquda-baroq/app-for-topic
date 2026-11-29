@@ -6,7 +6,12 @@
 // 言葉の版（作り直しの設計の 3.2・3.3。W3a）で、トップの区切りとカード・詳細の testid を言葉の名前に替えた（top-section → word-section、
 // top-card → word-card、topic-detail → word-detail、topic-close → word-close、topic-correction → word-correction）。切り替えの列
 // （top-switcher・top-switcher-tab）は無くした。詳細の欄・出どころ4つ・また話題に の testid を足した。［クリップ］・言葉の箱・本文の中の印・
-// ［知ってる］（topic-clip・term-note・term-mark・term-known）は、受け持ちの塊（W3b・W3c）が作り替えるまで今の名前のまま
+// ［知ってる］（topic-clip・term-note・term-mark・term-known）は今の名前のまま。
+// 言葉から言葉へ（W3b。作り直しの設計の 3.4）で、来た道の「〇〇へ戻る」（word-back）・前の言葉から（word-backlinks・word-backlink）・
+// 言葉の箱の探すリンク（term-note-search）を足し、本文の中の言葉の印（term-mark）とつながる言葉の行（word-related）に行き先の種類
+// （data-dest="word|ledger|note"）を付けた。
+// 追いつき（W3c。作り直しの設計の 3.5）で、追いつきの画面のカード（word-card）を「ことば — 一言で」の行（catch-up-row）に替え、版の区切り
+// （catch-up-edition）を足した
 
 export const testIds = {
   // ----- トップ（src/features/top。段階0・1からある物） -----
@@ -64,8 +69,14 @@ export const testIds = {
   wordStance: 'word-stance',
   /** AI の見方の結びの文（枠の中の終わり） */
   wordViewClosing: 'word-view-closing',
-  /** つながる言葉の1行（data-term-id） */
+  /** つながる言葉の1行（data-term-id。言葉から言葉への網がある時は data-dest="word|ledger|note"） */
   wordRelated: 'word-related',
+  /** 前の言葉から の行（つながる言葉の欄の中・行の後ろ） */
+  wordBacklinks: 'word-backlinks',
+  /** 前の言葉から の1語のボタン（data-word-id） */
+  wordBacklink: 'word-backlink',
+  /** 来た道の「← 〇〇へ戻る」（詳細の頭。data-word-id は戻る先の言葉） */
+  wordBack: 'word-back',
   /** 拾ったきっかけ */
   wordTrigger: 'word-trigger',
   /** 記事への道しるべの1件 */
@@ -76,10 +87,12 @@ export const testIds = {
   wordSource: 'word-source',
   /** 出典の表示の文 */
   wordCredit: 'word-credit',
-  /** 本文の中の言葉の印（data-term-id。W3b で作り替える） */
+  /** 本文の中の言葉の印（data-term-id・data-dest="word|ledger|note"。src/features/topic/LinkedText.tsx） */
   termMark: 'term-mark',
-  /** 言葉の箱（W3b で作り替える） */
+  /** 言葉の箱（data-term-id・data-kind="note|ledger"。src/features/topic/TermNote.tsx） */
   termNote: 'term-note',
+  /** 言葉の箱の探すリンク（data-site="yahoo|google"） */
+  termNoteSearch: 'term-note-search',
   /** ［知ってる］ */
   termKnown: 'term-known',
   /** ［クリップ］ */
@@ -100,6 +113,10 @@ export const testIds = {
    * 読む間は aria-busy="true"。E2E と見本が「決め終えた」を待つための印）
    */
   catchUpPage: 'catch-up-page',
+  /** 追いつきの画面の版の区切り（data-edition-id。新しい版から） */
+  catchUpEdition: 'catch-up-edition',
+  /** 追いつきの画面の1行（「ことば — 一言で」。data-word-id・data-read・data-correction） */
+  catchUpRow: 'catch-up-row',
 
   // ----- ヘッダー・設定 -----
   syncIndicator: 'sync-indicator',
@@ -109,9 +126,9 @@ export const testIds = {
   syncPopupDetail: 'sync-popup-detail',
   /** 設定の文字の大きさ */
   textSize: 'text-size',
-  /** 設定の「知ってる」にした語の一覧 */
+  /** 設定の「「知ってる」にした言葉」の一覧 */
   knownTerms: 'known-terms',
-  /** 「知ってる」にした語が0語の時の「まだありません」（src/features/appSettings/KnownTermsSettings.tsx） */
+  /** 「知ってる」にした言葉が0語の時の「まだありません」（src/features/appSettings/KnownTermsSettings.tsx） */
   knownTermsEmpty: 'known-terms-empty',
 } as const
 

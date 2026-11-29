@@ -55,7 +55,8 @@ vi.mock('./connectLogic', async (importOriginal) => {
   }
 })
 
-const { ClaudeSettings, CLAUDE_LEAD, CONNECTOR_GUIDE_URL } = await import('./ClaudeSettings')
+const { ClaudeSettings, CLAUDE_LEAD, CONNECTOR_DOC_TEXTS, CONNECTOR_DOC_URL, CONNECTOR_GUIDE_URL } =
+  await import('./ClaudeSettings')
 
 function renderSettings() {
   return render(
@@ -151,6 +152,35 @@ describe('設定の「Claude との連携」', () => {
     expect(screen.getByTestId('claude-connector-unset').textContent).toBe('コネクタはまだ用意されていません（docs/CONNECTOR.md）')
     expect(screen.queryByTestId('claude-copy-url')).toBeNull()
     expect(screen.getByTestId('claude-guide')).toBeTruthy()
+  })
+
+  it('コネクタの説明のページ（同じホストの相対の道 ./connector/）へのリンクを、新しい窓で開く。コネクタの場所がビルドに無くても出す', () => {
+    const first = renderSettings()
+    const row = screen.getByTestId('claude-connector-doc')
+    expect(row.textContent).toContain(CONNECTOR_DOC_TEXTS.label)
+    expect(row.textContent).toContain(CONNECTOR_DOC_TEXTS.desc)
+    // 読み上げの名前は「説明のページを開く（新しい窓で開きます）」（見えない字の前の空白は、名前の計算が足す事がある）
+    const link = within(row).getByRole('link', { name: new RegExp(`^${CONNECTOR_DOC_TEXTS.open}\\s?（新しい窓で開きます）$`) })
+    expect(link).toBe(screen.getByTestId('claude-connector-doc-link'))
+    expect(CONNECTOR_DOC_URL).toBe('./connector/')
+    expect(link.getAttribute('href')).toBe(CONNECTOR_DOC_URL)
+    // 同じホスト（URL の頭にホストを書かない・ハッシュの行き先の外）
+    expect(new URL(link.getAttribute('href')!, 'https://app.example.com/#/settings').href).toBe(
+      'https://app.example.com/connector/',
+    )
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener')
+    // 手順書のリンクも、新しい窓で開く事を読み上げの名前で伝える
+    expect(screen.getByRole('link', { name: /^手順を見る\s?（新しい窓で開きます）$/ })).toBe(screen.getByTestId('claude-guide'))
+    // 並び: コネクタの URL の行の下、連携の状態の上
+    const rows = [...screen.getByTestId('claude-settings').querySelectorAll(':scope > .aset-row')]
+    expect(rows.indexOf(row)).toBe(1)
+    expect(rows[2]).toBe(screen.getByTestId('claude-pairing'))
+    first.unmount()
+
+    origin.value = ''
+    renderSettings()
+    expect(screen.getByTestId('claude-connector-doc-link').getAttribute('href')).toBe('./connector/')
   })
 
   it('クリップボードを使えない時は、選んでコピーするよう知らせる', async () => {

@@ -5,7 +5,9 @@
 // 段階2で、「表示」に記事の字の大きさを、その下に「『知ってる』にした語」（src/features/appSettings/KnownTermsSettings.tsx）を足した
 // （docs/SPEC.md の 9.・5.8。設計: 段階2の 1.23）。同期の区切りと［今すぐ同期］は作らない（■12 の C）。
 // 段階3で、「『知ってる』にした語」の下に「Claude との連携」（コネクタの URL・連携の状態と接続の一覧・書き込みの許可・解除・手順書・
-// ツールの許可の案内。src/features/claude/ClaudeSettings.tsx）を足した（段階3の設計の 3.1）
+// ツールの許可の案内。src/features/claude/ClaudeSettings.tsx）を足した（段階3の設計の 3.1）。
+// 言葉の版（W3c。作り直しの設計の 3.6）で、「『知ってる』にした語」を「『知ってる』にした言葉」に替え、「Claude との連携」にコネクタの
+// 説明のページへのリンクを足した
 import { useId } from 'react'
 import { APP_VERSION } from '../../sync/appVersion'
 import { signOut, useSync } from '../../sync/controller'

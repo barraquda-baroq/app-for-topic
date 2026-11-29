@@ -1,7 +1,7 @@
 /* ===== 版の一覧・追いつきの画面（docs/SPEC.md の 9.・4.7。設計: 段階2の 1.8） =====
    #/editions の版の行と、#/catch-up の追いつきの一覧（src/features/editions）。どちらも1列（page-narrow。L も同じ）。
    色・大きさは src/styles.css の変数だけを使う。行の種類ごとの見た目はクラス（is-failed など）で分け、testid の印（data-kind など）は
-   選ばない（src/screensCss.test.ts）。追いつきのカードはトップと同じ TopCard（見た目は src/features/top/top.css） */
+   選ばない（src/screensCss.test.ts）。追いつきは「ことば — 一言で」の行（言葉の版。作り直しの設計の 3.5。W3c） */
 
 /* ---------- 頭（題と、版の一覧の［いちばん新しい版を見る］） ---------- */
 .editions-top {
@@ -99,8 +99,24 @@
   overflow-wrap: anywhere;
 }
 
-.editions-row-link .editions-row-note {
+/* 押せる行の字（名前・語の並び・受け取り中。狭い幅では語の並びを次の行へ送る） */
+.editions-row-text {
+  display: flex;
   flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--sp-3);
+  min-width: 0;
+}
+
+/* 版の語の並び（「〇〇税・△△条約・□□ ほか2語」。作り直しの設計の 3.5） */
+.editions-row-words {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 /* 右の山形（押せる行の印。飾り） */
@@ -121,11 +137,85 @@
   text-wrap: pretty;
 }
 
-/* ---------- 追いつきの一覧 ---------- */
+/* ---------- 追いつきの一覧（版ごとの小見出しと「ことば — 一言で」の行。数で急かさない。作り直しの設計の 3.5） ---------- */
 .catch-up-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}
+
+.catch-up-edition-head {
+  margin: 0 0 var(--sp-1);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 行（箱で囲まず、行の下に 1px の線。トップのカードと同じ DS の行の作り。D22） */
+.catch-up-rows {
   margin: 0;
   padding: 0;
   list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.catch-up-row {
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--rule);
+  cursor: pointer;
+}
+
+.catch-up-line {
+  margin: 0;
+  font-size: var(--read-size);
+  line-height: var(--read-line);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  word-break: auto-phrase;
+}
+
+/* 語のボタン（押すと詳細。行のどこを押しても同じ。ボタンの見た目は消し、太字の語のまま） */
+.catch-up-open {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.catch-up-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+@media (hover: hover) {
+  .catch-up-open:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+/* 既読（詳細を開いた言葉。淡くするだけで沈めない） */
+.catch-up-row.is-read .catch-up-line {
+  color: var(--read-text);
+}
+
+.catch-up-corrected {
+  margin-left: var(--sp-2);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
 }
 
 .catch-up-note {

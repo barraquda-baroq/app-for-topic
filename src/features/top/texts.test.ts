@@ -1,14 +1,18 @@
 // 画面だけの言葉（src/features/top/texts.ts。設計: 段階2の 1.5・1.8・1.20・作り直しの設計の 1.5 の 9・3.2）: 追いつきの帯の文・既読 n件・
 // この版の選び方（数だけ。見た信号の数が分からない時）・版の一覧の作れなかった枠・空の時の文（段階3で替えた。Q8 の A）と待つ間の文・
-// 一覧の区切りと カードの印の言葉
+// 一覧の区切りと カードの印の言葉・版の一覧の行の語の並び（3語まで・ほか n語）と追いつきの言葉（作り直しの設計の 3.5。W3c）
 import { describe, expect, it } from 'vitest'
 import {
   CARD_TEXTS,
+  CATCH_UP_LINE_SEP,
+  CATCH_UP_TEXTS,
   catchUpBandText,
   CHOICE_TEXTS,
   choiceText,
   editionNameOfId,
   editionRowFailedText,
+  EDITION_WORDS_SHOWN,
+  editionWordsText,
   EMPTY_NOTE,
   EMPTY_TITLE,
   LIST_TEXTS,
@@ -41,6 +45,29 @@ describe('画面の言葉', () => {
     expect(EMPTY_TITLE).toBe('まだ版はありません')
     expect(EMPTY_NOTE).toBe('12:00版と20:00版が、ここに届きます。')
     expect(WAITING_TEXT).toBe('版を受け取っています…')
+  })
+
+  it('版の一覧の行の語の並び: 順位の順に3語まで「・」でつなぎ、残りは「ほか n語」（作り直しの設計の 3.5）', () => {
+    expect(EDITION_WORDS_SHOWN).toBe(3)
+    expect(editionWordsText(['〇〇税', '△△条約', '□□', '◇◇', '☆☆'])).toBe('〇〇税・△△条約・□□ ほか2語')
+    expect(editionWordsText(['〇〇税', '△△条約', '□□', '◇◇'])).toBe('〇〇税・△△条約・□□ ほか1語')
+    expect(editionWordsText(['〇〇税', '△△条約', '□□'])).toBe('〇〇税・△△条約・□□')
+    expect(editionWordsText(['〇〇税'])).toBe('〇〇税')
+    // 語が無い（まだ端末に届いていない）時は書かない。空の語は数えない
+    expect(editionWordsText([])).toBeNull()
+    expect(editionWordsText(['', '〇〇税', ''])).toBe('〇〇税')
+  })
+
+  it('追いつきの言葉（数で急かさない: 数字を書かない。並べた版は次から出ない・今の版の語はトップに）', () => {
+    expect(CATCH_UP_TEXTS).toEqual({
+      go: '追いつく',
+      dismiss: '追いつきの知らせを閉じる',
+      title: '追いつき',
+      note: '見た版の言葉は、次からここに出ません。今の版にもある言葉は、トップに出ています。',
+      empty: '追いつく版はありません',
+    })
+    for (const t of Object.values(CATCH_UP_TEXTS)) expect(t).not.toMatch(/[0-9０-９]|たまって/)
+    expect(CATCH_UP_LINE_SEP).toBe(' — ')
   })
 
   it('一覧の区切り・また話題に・カードの印（作り直しの設計の 3.2）', () => {

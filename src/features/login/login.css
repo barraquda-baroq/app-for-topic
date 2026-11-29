@@ -112,7 +112,7 @@
   outline-color: var(--on-cover);
 }
 
-/* 画面の左下の「TOPIC STUDIO  v0.1」（10px） */
+/* 画面の左下の「TOPIC STUDIO  v0.2」（10px。版は src/sync/appVersion.ts の APP_VERSION） */
 .login-foot {
   display: flex;
   gap: 2ch;

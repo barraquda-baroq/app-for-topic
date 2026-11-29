@@ -63,7 +63,7 @@ function Harness({
       <TopicPanel
         slot={slot}
         title="11/15（日）12:00版・きょうの話題"
-        actions={<ClipButton topic={WORD} corrections={[]} />}
+        actions={<ClipButton word={WORD} corrections={[]} />}
         onClose={() => {
           onClose()
           setOpen(false)

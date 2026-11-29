@@ -1,7 +1,9 @@
 // 版の一覧（#/editions。docs/SPEC.md の 9.・4.7。設計: 段階2の 1.8）: 枠を新しい順に1行ずつ。ヘッダーの版の表示から開く。
 // 行はストアの editionRows（30日の内で、いちばん古い「版の記録（新しい形を含む）か作れなかった印のある枠」から、いちばん新しい枠まで）:
-// - 版の記録がある枠「11/15（日）12:00版」。押すと前の版 #/e/{版の id}。話題がまだ端末にそろわない版は「受け取り中」を添える（押せる。
-//   開くと「版を受け取っています…」）。受け取り中かは Dexie の鍵だけで調べる（話題の中身は読まない。16.6 の 56）
+// - 版の記録がある枠「11/15（日）12:00版　〇〇税・△△条約・□□ ほか2語」（語は見出しの語を順位の順に3つまで。残りは「ほか n語」。
+//   作り直しの設計の 3.5。W3c）。押すと前の版 #/e/{版の id}。言葉がまだ端末にそろわない版は「受け取り中」を添える（押せる。開くと
+//   「版を受け取っています…」。語は届いた分だけ）。受け取り中かは Dexie の鍵だけで調べる（言葉の中身は読まない。16.6 の 56）。行の語は
+//   ストアが端末の30日の内の言葉の写しから引く（新しい形・直せない言葉の語は出さない）
 // - 新しい形の記録の枠「… 新しい形の記録（アプリを更新してください）」（押せない。docs/SPEC.md の 7.1）
 // - 作れなかった枠「… 作れませんでした（使用量の上限）」と、短い理由の文 reason を小さく（押せない。トップの1行は理由の種類の言葉だけに
 //   して、reason の文は静かな所のここに置く。docs/SPEC.md の 4.7・7.2）
@@ -23,7 +25,7 @@ import { useSyncView } from '../../sync/syncView'
 import { useDocumentTitle, useNow } from '../../ui/hooks'
 import { ChevronRightIcon } from '../../ui/icons'
 import { AppHeader } from '../../ui/Layout'
-import { editionRowFailedText, EDITIONS_TEXTS } from '../top/texts'
+import { editionRowFailedText, EDITIONS_TEXTS, editionWordsText } from '../top/texts'
 import { testIds } from '../top/testIds'
 import './editions.css'
 
@@ -100,16 +102,28 @@ function EditionsRowItem({ row }: { row: EditionRow }): JSX.Element {
     'data-kind': kind,
     'data-edition-id': slotId,
   }
-  if (row.kind === 'edition')
+  if (row.kind === 'edition') {
+    const words = editionWordsText(row.words)
     return (
       <li {...common}>
         <Link to={paths.edition(row.editionId)} className="editions-row-link">
-          <span className="editions-row-name">{name}</span>
-          {row.receiving ? <span className="editions-row-note">{EDITIONS_TEXTS.receiving}</span> : null}
+          {/* 名前・語の並び・受け取り中を1つの折り返す並びに（狭い幅では語の並びを次の行へ送る。山形は右に残す） */}
+          <span className="editions-row-text">
+            <span className="editions-row-name">{name}</span>
+            {words ? (
+              <>
+                {/* 読み上げだけの区切り（版の名前と語の並びが、つながって読まれないように。見た目は間を空けるだけ） */}
+                <span className="visually-hidden">、</span>
+                <span className="editions-row-words">{words}</span>
+              </>
+            ) : null}
+            {row.receiving ? <span className="editions-row-note">{EDITIONS_TEXTS.receiving}</span> : null}
+          </span>
           <ChevronRightIcon className="icon editions-row-go" />
         </Link>
       </li>
     )
+  }
   const note =
     row.kind === 'newer'
       ? EDITIONS_TEXTS.newer

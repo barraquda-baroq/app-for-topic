@@ -123,6 +123,14 @@ describe('PWA の manifest', () => {
     expect(PWA_MANIFEST.icons).toBe(PWA_ICONS)
   })
 
+  it('アプリの説明の言葉は言葉の版の文で、index.html の description と同じ（作り直しの設計の 9.2 の W3c）', () => {
+    expect(PWA_MANIFEST.description).toBe('その日の話題を読み解く言葉を、1日2回の版で')
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+    const meta = /<meta name="description" content="([^"]*)" \/>/.exec(html)
+    expect(meta?.[1]).toBe(PWA_MANIFEST.description)
+    expect(html).not.toContain('知っておきたい世の中の話題')
+  })
+
   it('PWA のプラグインに入っている', () => {
     const names = resolve('serve')
       .plugins.flat(Infinity)

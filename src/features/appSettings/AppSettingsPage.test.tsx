@@ -49,7 +49,7 @@ afterEach(() => {
 })
 
 describe('AppSettingsPage', () => {
-  it('「表示」「『知ってる』にした語」「Claude との連携」「アカウント」「ホーム画面に追加」「このアプリについて」をこの順に出す（同期の区切りは無い）', async () => {
+  it('「表示」「『知ってる』にした言葉」「Claude との連携」「アカウント」「ホーム画面に追加」「このアプリについて」をこの順に出す（同期の区切りは無い）', async () => {
     renderAt('/settings')
     const page = await screen.findByTestId('app-settings')
     const titles = within(page)
@@ -57,7 +57,7 @@ describe('AppSettingsPage', () => {
       .map((h) => h.textContent)
     expect(titles).toEqual([
       '表示',
-      '「知ってる」にした語',
+      '「知ってる」にした言葉',
       'Claude との連携',
       'アカウント',
       'ホーム画面に追加（アプリとして使う）',
@@ -96,7 +96,7 @@ describe('AppSettingsPage', () => {
 
   it('「このアプリについて」は版と、Roboto Mono のライセンスと全文へのリンク（全文は公開物の中にある）', async () => {
     renderAt('/settings')
-    expect((await screen.findByTestId('about-version')).textContent).toBe('Topic Studio 0.1')
+    expect((await screen.findByTestId('about-version')).textContent).toBe('Topic Studio 0.2')
     expect(screen.getByTestId('about-font').textContent).toBe(FONT_NOTICE)
     expect(FONT_NOTICE).toBe('Roboto Mono — Copyright 2015 The Roboto Mono Project Authors（SIL Open Font License 1.1）')
     const link = screen.getByTestId('about-font-license')

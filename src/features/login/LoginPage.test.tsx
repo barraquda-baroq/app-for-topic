@@ -154,7 +154,7 @@ describe('ログインの画面', () => {
     expect(within(page).getByRole('heading', { level: 1 }).textContent).toBe('Topic Studio')
     expect(screen.getByTestId('login-date').textContent).toBe('SAT · 2026.11.14')
     expect(screen.getByRole('button', { name: 'Google でログイン' })).toBeTruthy()
-    expect(page.querySelector('.login-foot')?.textContent).toBe('TOPIC STUDIOv0.1')
+    expect(page.querySelector('.login-foot')?.textContent).toBe('TOPIC STUDIOv0.2')
     expect(document.title).toBe('ログイン — Topic Studio')
   })
 

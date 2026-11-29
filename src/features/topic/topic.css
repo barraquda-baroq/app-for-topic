@@ -1,7 +1,7 @@
 /* ===== 言葉の詳細（docs/SPEC.md の 9. の「詳細」・作り直しの設計の 3.3） =====
    S・M の下からのシート・L の右のパネル・詳細の中の並び（欄の印・いま世界では の AI の知識の文・AI の見方の枠・つながる言葉・出どころ4つ）・
-   言葉の印と箱（W3b で作り替える）・クリップの窓（src/features/topic）。
-   色は src/styles.css の変数だけを使い、強調の色（--emphasis）は使わない（言葉の版は強調を使わない。D24。.emph は src/styles.css に残る）。
+   言葉から言葉へ（本文の中の言葉の印・言葉の箱・来た道・前の言葉から。3.4）・クリップの窓（src/features/topic）。
+   色は src/styles.css の変数だけを使い、強調の色（--emphasis）は使わない（言葉の版は強調を使わない。D24）。
    記事の字（本文・つながる言葉・出典）は設定の字の大きさ（--read-size・--read-line・--read-title。<html data-text-size>）に従い、
    頭の行・欄の印・ボタン・下の細い字は従わない（360px の並びを崩さない。設計: 段階2の 1.18・3.4）。testid の印（data-*）は選ばない */
 
@@ -316,7 +316,7 @@
   font-weight: 700;
 }
 
-/* 押せる語（W3b が onPressRelated を渡した時。字のリンクの見た目） */
+/* 押せる語（言葉から言葉への網がある時。字のリンクの見た目。行き先が言葉の箱なら、開いている間は下線を太く） */
 .word-related-term.is-button {
   margin: 0;
   padding: 0;
@@ -478,9 +478,9 @@
   color: var(--text-muted);
 }
 
-/* ----- 言葉の印と箱（段階2の用語の印と説明の箱のまま。W3b で作り替える） ----- */
+/* ----- 言葉から言葉へ（作り直しの設計の 3.4。本文の中の言葉の印・言葉の箱・来た道・前の言葉から） ----- */
 
-/* 本文の中の言葉の印（■2 の A: 語の下に細い点線。ボタンの見た目は消し、字は本文のまま） */
+/* 本文の中の言葉の印（■2 の A: 語の下に細い点線。ボタンの見た目は消し、字は本文のまま。行き先が詳細でも言葉の箱でも同じ見た目） */
 .term-mark {
   display: inline;
   margin: 0;
@@ -501,7 +501,7 @@
   text-decoration-style: solid;
 }
 
-/* 説明の箱（段落のすぐ下。1度に1つ） */
+/* 言葉の箱（押した段落か行のすぐ下。1度に1つ） */
 .term-note {
   display: flex;
   flex-direction: column;
@@ -530,6 +530,103 @@
 .term-asof {
   font-size: 12px;
   color: var(--text-muted);
+}
+
+/* 「この言葉は、まだ詳しく取り上げていません。…」（決まった文） */
+.term-note-notyet {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+/* 箱の探すリンク（横に並べ、入らなければ折る）と注 */
+.term-note-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.term-note-small {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+/* つながる言葉の行の下に開いた箱は、行の幅いっぱい */
+.word-related .term-note {
+  flex: 1 1 100%;
+}
+
+.word-related-term.is-button[aria-expanded='true'] {
+  text-decoration-thickness: 2px;
+}
+
+/* 来た道の「← 〇〇へ戻る」（詳細の頭。字のリンクの見た目） */
+.word-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  align-self: flex-start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 前の言葉から（「〇〇（11/20）・△△（11/22）」。つながる言葉の行の後ろ） */
+.word-backlinks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.word-backlink-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.word-backlink-sep {
+  color: var(--text-muted);
+}
+
+.word-backlink {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* 指で操作する端末と S・M では、つながる言葉の語・来た道・前の言葉からの押せる所を 34px 以上にする（docs/SPEC.md の 14.5）。本文の中の
+   言葉の印は文の中の字なので、高さを変えない（段階2の用語の印と同じ） */
+@media (max-width: 899px), (pointer: coarse) {
+  .word-related-term.is-button,
+  .word-back,
+  .word-backlink {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
 }
 
 /* ----- ［クリップ］・使えない時の窓 ----- */

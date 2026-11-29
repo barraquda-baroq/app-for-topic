@@ -5,7 +5,8 @@
 // 知らせ方は D9 のとおり静か（数字のアイコン・通知を出さない。版の数は字で出す）。
 // 段階3で、空の時の文（EMPTY_NOTE。Q8 の A）を替えた（段階3の設計の 3.2）。
 // 言葉の版（作り直しの設計の 3.2。W3a）で、総合・ジャンル・国内｜世界の区切りの言葉・カードの重大印・続報・出典の言葉（outletsText）・
-// L の空の列の1行を消し、一覧のそのほかの区切り・また話題に・カードの印（訂正あり・前にも）と、この版の選び方の数だけの文に替えた
+// L の空の列の1行を消し、一覧のそのほかの区切り・また話題に・カードの印（訂正あり・前にも）と、この版の選び方の数だけの文に替えた。
+// 版の一覧・追いつき（作り直しの設計の 3.5。W3c）で、版の一覧の行の語の並び（editionWordsText）と、追いつきの行・注の言葉を足した
 import { editionNameText, FIXED_TEXTS, reasonKindLabel } from '../../domain/fixedTexts'
 import { parseEditionId } from '../../domain/ids'
 
@@ -83,7 +84,8 @@ export const PAST_TEXTS = {
   newer: 'この版は新しい形の記録です（アプリを更新してください）',
 } as const
 
-// ---------- 追いつき（■8 の A。設計: 段階2の 1.8） ----------
+// ---------- 追いつき（■8 の A。設計: 段階2の 1.8・作り直しの設計の 3.5） ----------
+// 追いつきの画面は「ことば — 一言で」の行だけ（版ごとの小見出しの下に順位の順）。並べた語の数・たまった数は出さない（数で急かさない。■）
 
 export const CATCH_UP_TEXTS = {
   /** 帯の［追いつく］ */
@@ -92,11 +94,17 @@ export const CATCH_UP_TEXTS = {
   dismiss: '追いつきの知らせを閉じる',
   /** 追いつきの画面の題 */
   title: '追いつき',
-  /** 追いつきの画面の下の添え書き */
-  note: '見た版は、ここに出なくなります',
+  /**
+   * 追いつきの画面の下の添え書き（並べた版はその場で見たにするので、次からは出ない。今の版にもある語は並べない: src/domain/catchUp.ts の
+   * catchUpItems）
+   */
+  note: '見た版の言葉は、次からここに出ません。今の版にもある言葉は、トップに出ています。',
   /** 追いつく言葉が0語 */
   empty: '追いつく版はありません',
 } as const
+
+/** 追いつきの行の「ことば — 一言で」の区切り（一言で が無い言葉は ことば だけ） */
+export const CATCH_UP_LINE_SEP = ' — '
 
 /** 帯の文（「見ていない版が 2つあります（11/13（金）20:00版から）」。oldestId は追いつく版のいちばん古い版） */
 export function catchUpBandText(count: number, oldestId: string | null): string {
@@ -119,6 +127,21 @@ export const EDITIONS_TEXTS = {
   /** 版も作れなかった印も無い枠（定期実行が動かなかった時など。押せない） */
   missing: '届いていません',
 } as const
+
+/** 版の一覧の行に出す語の数（それより多い語は「ほか n語」。作り直しの設計の 3.5） */
+export const EDITION_WORDS_SHOWN = 3
+
+/**
+ * 版の一覧の行の語の並び（「〇〇税・△△条約・□□ ほか2語」。words は見出しの語を順位の順に。EDITION_WORDS_SHOWN まで出し、残りは
+ * 「ほか n語」。語が無い（端末にまだ届いていない・どれも新しい形の記録）時は null = 書かない）
+ */
+export function editionWordsText(words: readonly string[]): string | null {
+  const list = words.filter((w) => typeof w === 'string' && w !== '')
+  if (!list.length) return null
+  const head = list.slice(0, EDITION_WORDS_SHOWN).join('・')
+  const rest = list.length - EDITION_WORDS_SHOWN
+  return rest > 0 ? `${head} ほか${rest}語` : head
+}
 
 /** 作れなかった枠の行の言葉（「作れませんでした（使用量の上限）」。知らない理由は「そのほか」。枠の名前は行の頭に別に出す） */
 export function editionRowFailedText(reasonKind: unknown): string {

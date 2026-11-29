@@ -3,20 +3,28 @@
 // 結びの文も枠の中・立場3つ・note・view が null・paths が null・前にも・つながる言葉と［知ってる］・出どころ4つ（きっかけと決まりを通した
 // リンク・道しるべとホスト名・探すリンク・裏付けの頭の1行と番号つきの出典の書き方）・決まりに外れた URL はリンクにしない・新しい値の記録・
 // 外のホストへ取りに行く要素（画像・SVG の image・use・style の url(…)・a の ping・先読み）が無い・説明の時点（D26）・読み上げの名前
-// （語と読み・欄の名前と印の区切り・語ごとの［知ってる］・新しい窓）・小見出しの段。作り物の版の言葉だけを使う（中身はすべて作り物）
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+// （語と読み・欄の名前と印の区切り・語ごとの［知ってる］・新しい窓）・小見出しの段。
+// 言葉から言葉へ（W3b。作り直しの設計の 3.4）: 網（net）が無い間は印もボタンも無い・本文の印は findTermHits のとおり（語ごとに最初の1か所・
+// 見出しの語と別名には付けない・見出しの語の中に出る短い語にも付けない・別名でも付く・知ってるの語にも付ける・描かない欄に最初の1か所を
+// 取られない）・行き先 word は onOpenWord・note と ledger は押した所のすぐ下に言葉の箱（1度に1つ・もう一度押すと閉じる・［×］と noteCloser で
+// 閉じて押したボタンへフォーカス・知ってるの語と押した語の箱は決まった文を添えない）・前の言葉から・来た道の「← 〇〇へ戻る」。
+// 作り物の版の言葉だけを使う（中身はすべて作り物）
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { creditText } from '../../domain/credit'
 import { asOfText, basisSummaryText, FIXED_TEXTS, prevDateText, triggerText } from '../../domain/fixedTexts'
 import { repairCorrection, repairWord, type ShownCorrection, type ShownWord } from '../../domain/repair'
+import { parseEditionId } from '../../domain/ids'
 import { searchLinks } from '../../domain/searchLinks'
+import { findTermHits, headTermOf, wordTextFields } from '../../domain/termMarks'
 import type { WordItem } from '../../domain/types'
+import { backlinksOf, destinationOf, netTermsOf, type NetDestination } from '../../domain/wordNet'
 import { FAKE_TOPIC_SCENES, makeFakeMonth } from '../../test/fixtures/fakeEditions'
 import { FAKE_CREDIT_OUTLETS, FAKE_OUTLETS, FAKE_UNLISTED_OUTLET } from '../../test/fixtures/fakeOutlets'
 import { makeSampleWord } from '../../test/fixtures/sampleWord'
 import { fetchingElements } from '../../test/noFetch'
 import type { PressedTerm } from './useKnownPresses'
-import { WordDetail, type WordDetailProps } from './WordDetail'
+import { WordDetail, type DetailNet, type WordDetailProps } from './WordDetail'
 import { knownPressLabel, knownUndoLabel, OUT_LINK_TEXTS } from './wordTexts'
 
 afterEach(cleanup)
@@ -464,16 +472,315 @@ describe('［知ってる］（見出しの語・つながる言葉の行。作�
     expect(within(rows[2]).getByTestId('term-known')).toBeTruthy()
   })
 
-  it('つながる言葉の語は、onPressRelated が無い間は文だけ。渡すとボタンになり、語の id を知らせる（W3b の口）', () => {
+  it('網（net）を渡さない間は、つながる言葉の語は文だけ（ボタンにしない）。本文に印を付けず、前の言葉からも出さない', () => {
     const word = wordAt(5)
-    renderDetail(word)
+    const { detail } = renderDetail(word)
     expect(fieldOf('related')!.querySelectorAll('.word-related-term.is-button')).toHaveLength(0)
-    cleanup()
-    const onPressRelated = vi.fn()
-    renderDetail(word, { onPressRelated })
-    const button = within(fieldOf('related')!).getByRole('button', { name: word.related[0].term })
+    expect(detail.querySelectorAll('[data-testid="term-mark"]')).toHaveLength(0)
+    expect(screen.queryByTestId('word-backlinks')).toBeNull()
+    expect(screen.getAllByTestId('word-related').every((li) => !li.hasAttribute('data-dest'))).toBe(true)
+  })
+})
+
+describe('言葉から言葉へ（作り直しの設計の 3.4。D35）', () => {
+  /** 作り物の版の全部の言葉（端末の30日の内の言葉の代わり） */
+  const ALL = MONTH.editions.flatMap((e) => e.topics).map(shown)
+  /** ストアの loadWordView の net と同じ作り方（src/store/appStore.ts） */
+  function netOf(word: ShownWord, words: readonly ShownWord[] = ALL): DetailNet {
+    const terms = netTermsOf(word, words)
+    const destinations: Record<string, NetDestination> = {}
+    for (const termId of [...word.related.map((r) => r.termId), ...terms.map((t) => t.termId)])
+      if (termId && termId !== word.termId && !(termId in destinations)) destinations[termId] = destinationOf(termId, words)
+    return { terms, destinations, backlinks: backlinksOf(word, words) }
+  }
+  function renderNet(word: ShownWord, props: Partial<WordDetailProps> = {}) {
+    const onOpenWord = vi.fn()
+    const r = renderDetail(word, { net: netOf(word), onOpenWord, ...props })
+    return { ...r, onOpenWord }
+  }
+  const marks = (root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>('[data-testid="term-mark"]')]
+  const relatedRow = (termId: string) =>
+    within(fieldOf('related')!)
+      .getAllByTestId('word-related')
+      .find((li) => li.dataset.termId === termId)!
+
+  it('本文の印は findTermHits のとおり（語ごとに最初の1か所・欄の順）。見出しの語・一言で・つながる言葉の行・出どころには付けない', () => {
+    const word = wordAt(FAKE_TOPIC_SCENES.person)
+    const net = netOf(word)
+    const hits = findTermHits(wordTextFields(word), net.terms, headTermOf(word))
+    expect(hits.length).toBeGreaterThanOrEqual(3)
+    const { detail } = renderNet(word)
+    const found = marks(detail)
+    expect(found.map((m) => m.dataset.termId)).toEqual(hits.map((h) => h.termId))
+    // 語ごとに1か所
+    expect(new Set(found.map((m) => m.dataset.termId)).size).toBe(found.length)
+    // 印の字は、その欄の文のその所
+    const fieldText = new Map(wordTextFields(word).map((f) => [f.key, f.text]))
+    expect(found.map((m) => m.textContent)).toEqual(hits.map((h) => fieldText.get(h.key)!.slice(h.start, h.end)))
+    // 本文の欄の中だけ（見出し・一言で・つながる言葉・出どころの中には無い）
+    for (const m of found)
+      expect(m.closest('[data-field="what"], [data-field="why"], [data-field="now"], [data-field="view"]')).not.toBeNull()
+    expect(detail.querySelector('.word-head [data-testid="term-mark"], .word-one-line [data-testid="term-mark"]')).toBeNull()
+  })
+
+  it('見出しの語（と別名）には付けない。つながる言葉の別名でも付く。同じ語の2つ目には付けない。「知ってる」の語にも付ける', () => {
+    const base = shown(makeSampleWord())
+    const r0 = base.related[0]
+    const ra = base.related.find((r, i) => i > 0 && r.aliases.length > 0)!
+    expect(ra).toBeTruthy()
+    const word = shown(
+      makeSampleWord((w) => {
+        w.what = `${w.word}は${r0.term}を見る指数。${r0.term}がまた出る。`
+        w.why = `${ra.aliases[0]}が動くと響く。${w.aliases[0]}とも言う。`
+      }),
+    )
+    const { detail } = renderDetail(word, {
+      net: netOf(word, []),
+      onOpenWord: vi.fn(),
+      knownTermIds: new Set([r0.termId]),
+    })
+    const what = fieldOf('what')!
+    expect(marks(what).map((m) => [m.dataset.termId, m.textContent])).toEqual([[r0.termId, r0.term]])
+    const why = fieldOf('why')!
+    expect(marks(why).map((m) => [m.dataset.termId, m.textContent])).toEqual([[ra.termId, ra.aliases[0]]])
+    // 見出しの語と別名は印の外
+    expect(marks(detail).some((m) => m.textContent === word.word || word.aliases.includes(m.textContent ?? ''))).toBe(false)
+    expect(what.querySelector('.word-text')?.textContent).toBe(word.what)
+  })
+
+  it('見出しの語の所は重なりの決めに加わる（見出しの語の中に出る短い語には印を付けない。外に出た所に付ける）', () => {
+    const base = shown(makeSampleWord())
+    const inner = [...base.word].slice(1).join('')
+    expect(inner.length).toBeGreaterThan(0)
+    const word = shown(
+      makeSampleWord((w) => {
+        w.what = `${w.word}を見る。`
+        w.why = `ここでは${inner}だけが出る。`
+      }),
+    )
+    // 見出しの語の一部と同じ表記の、作り物の候補の語（つながる言葉の外。端末の30日の内に見出しにした語の代わり）
+    const net: DetailNet = { terms: [{ termId: 'tfakeinner01', term: inner, aliases: [] }], destinations: {}, backlinks: [] }
+    const { detail } = renderDetail(word, { net, onOpenWord: vi.fn() })
+    // どういうもの？ の「見出しの語」の中には付けない
+    expect(marks(fieldOf('what')!)).toHaveLength(0)
+    expect(fieldOf('what')!.querySelector('.word-text')?.textContent).toBe(word.what)
+    // 見出しの語の外（なぜ大事？）に出た所に付く（語ごとに最初の1か所）
+    expect(marks(fieldOf('why')!).map((m) => [m.dataset.termId, m.textContent])).toEqual([['tfakeinner01', inner]])
+    expect(marks(detail)).toHaveLength(1)
+  })
+
+  it('描かない欄（立場の無い記録の分かれ目・進む先）に語の最初の1か所を取られない（描く note の所に付ける）', () => {
+    const base = shown(makeSampleWord())
+    const r0 = base.related[0]
+    const word = shown(
+      makeSampleWord((w) => {
+        w.what = 'ほかの文。'
+        w.why = 'ほかの文。'
+        w.now = []
+        if (!w.view) throw new Error('作り物の言葉に AI の見方がありません')
+        w.view = { ...w.view, stances: [], split: `${r0.term}で分かれる。`, paths: null, note: `${r0.term}を見る。` }
+      }),
+    )
+    expect(word.view?.stances).toEqual([])
+    expect(word.view?.split).toBe(`${r0.term}で分かれる。`)
+    const { detail } = renderNet(word, { net: netOf(word, []) })
+    // 分かれ目は描かない（立場が無い）
+    expect(detail.querySelector('.word-split')).toBeNull()
+    const noteText = detail.querySelector('.word-view-note')!
+    expect(noteText.textContent).toBe(word.view?.note)
+    expect(marks(noteText).map((m) => [m.dataset.termId, m.textContent])).toEqual([[r0.termId, r0.term]])
+  })
+
+  it('行き先が word（30日の内にその語を見出しにした言葉）: つながる言葉の語も本文の印も、押すと onOpenWord(その言葉の id)。開閉のボタンにしない', () => {
+    const { toWord } = MONTH.scenes.net
+    const word = shown(rawOf(toWord.fromWordId))
+    const { onOpenWord, onPressKnown } = renderNet(word)
+    const row = relatedRow(toWord.termId)
+    expect(row.dataset.dest).toBe('word')
+    const button = within(row).getByRole('button', { name: word.related.find((r) => r.termId === toWord.termId)!.term })
+    expect(button.hasAttribute('aria-expanded')).toBe(false)
     fireEvent.click(button)
-    expect(onPressRelated).toHaveBeenCalledWith(word.related[0].termId, button)
+    expect(onOpenWord).toHaveBeenLastCalledWith(toWord.wordId)
+    const mark = marks().find((m) => m.dataset.termId === toWord.termId)!
+    expect(mark.dataset.dest).toBe('word')
+    expect(mark.hasAttribute('aria-expanded')).toBe(false)
+    fireEvent.click(mark)
+    expect(onOpenWord).toHaveBeenCalledTimes(2)
+    expect(onOpenWord).toHaveBeenLastCalledWith(toWord.wordId)
+    expect(screen.queryByTestId('term-note')).toBeNull()
+    expect(onPressKnown).not.toHaveBeenCalled()
+  })
+
+  it('行き先が note（まだ詳しく取り上げていない語）: 押した行のすぐ下に言葉の箱（一行の説明・決まった文・探すリンク・［知ってる］）。もう一度押すと閉じる', () => {
+    const { notYet } = MONTH.scenes.net
+    const word = shown(rawOf(notYet.fromWordId))
+    const r = word.related.find((x) => x.termId === notYet.termId)!
+    const { onOpenWord, onPressKnown } = renderNet(word)
+    const row = relatedRow(notYet.termId)
+    expect(row.dataset.dest).toBe('note')
+    const button = within(row).getByRole('button', { name: r.term })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(button)
+    const box = within(row).getByTestId('term-note')
+    expect(box.dataset.kind).toBe('note')
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(button.getAttribute('aria-controls')).toBe(box.id)
+    expect(box.querySelector('.term-note-text')?.textContent).toBe(`${r.line}${r.asOf ? `（${asOfText(r.asOf)}）` : ''}`)
+    expect(box.querySelector('.term-note-notyet')?.textContent).toBe(FIXED_TEXTS.relatedNotYet)
+    expect(
+      within(box)
+        .getAllByTestId('term-note-search')
+        .map((li) => li.querySelector('a')?.getAttribute('href')),
+    ).toEqual(searchLinks(r.term).map((s) => s.url))
+    // 箱の中の［知ってる］も語の名前つき（今の KnownControl の形）
+    fireEvent.click(within(box).getByRole('button', { name: knownPressLabel(r.term) }))
+    expect(onPressKnown).toHaveBeenLastCalledWith({ termId: r.termId, term: r.term, asOf: r.asOf })
+    expect(fetchingElements({ within: '[data-testid="word-detail"]', localHost: null })).toEqual([])
+    // もう一度押すと閉じ、押したボタンへフォーカスを戻す
+    fireEvent.click(button)
+    expect(screen.queryByTestId('term-note')).toBeNull()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button)
+    expect(onOpenWord).not.toHaveBeenCalled()
+  })
+
+  it('本文の印（note）は、その段落のすぐ下に箱を開く。箱は1度に1つ（別の所を押すと移る）。［×］で閉じて印へフォーカスを戻す', () => {
+    const word = wordAt(FAKE_TOPIC_SCENES.person)
+    const { detail } = renderNet(word)
+    const [first, second] = marks(detail)
+    expect(first.dataset.dest).toBe('note')
+    fireEvent.click(first)
+    let box = screen.getByTestId('term-note')
+    expect(box.dataset.termId).toBe(first.dataset.termId)
+    // 印のある段落のすぐ後ろ
+    expect(box.previousElementSibling?.contains(first)).toBe(true)
+    expect(first.getAttribute('aria-expanded')).toBe('true')
+    expect(first.getAttribute('aria-controls')).toBe(box.id)
+    fireEvent.click(second)
+    expect(screen.getAllByTestId('term-note')).toHaveLength(1)
+    box = screen.getByTestId('term-note')
+    expect(box.dataset.termId).toBe(second.dataset.termId)
+    expect(first.getAttribute('aria-expanded')).toBe('false')
+    const term = netOf(word).terms.find((t) => t.termId === second.dataset.termId)!.term
+    fireEvent.click(within(box).getByRole('button', { name: `「${term}」の説明を閉じる` }))
+    expect(screen.queryByTestId('term-note')).toBeNull()
+    expect(document.activeElement).toBe(second)
+  })
+
+  it('「知ってる」の語の印・行も同じ行き先。箱の中は「知ってる」の印（押す所ではない）で、決まった文（取り上げる候補）を添えない', () => {
+    const { notYet } = MONTH.scenes.net
+    const word = shown(rawOf(notYet.fromWordId))
+    const markTerm = findTermHits(wordTextFields(word), netOf(word).terms, headTermOf(word))[0].termId
+    renderNet(word, { knownTermIds: new Set([markTerm, notYet.termId]) })
+    const mark = marks().find((m) => m.dataset.termId === markTerm)!
+    fireEvent.click(mark)
+    const box = screen.getByTestId('term-note')
+    expect(box.dataset.kind).toBe('note')
+    expect(box.querySelector('.term-known-mark')?.textContent).toBe('知ってる')
+    expect(within(box).queryByTestId('term-known')).toBeNull()
+    // 「知ってる」の語は取り上げる候補にしない（docs/SPEC.md の用語）ので、「これから取り上げる候補に入っています」と言わない
+    expect(box.querySelector('.term-note-notyet')).toBeNull()
+    fireEvent.click(within(relatedRow(notYet.termId)).getByRole('button', { name: /./, expanded: false }))
+    const rowBox = screen.getByTestId('term-note')
+    expect(rowBox.dataset.termId).toBe(notYet.termId)
+    expect(rowBox.querySelector('.term-note-notyet')).toBeNull()
+  })
+
+  it('この詳細で［知ってる］を押した語（まだ書いていない）の箱も、決まった文を添えない。押していない語の箱は添える', () => {
+    const { notYet } = MONTH.scenes.net
+    const word = shown(rawOf(notYet.fromWordId))
+    const r = word.related.find((x) => x.termId === notYet.termId)!
+    const pressed: Record<string, PressedTerm> = {
+      [r.termId]: { termId: r.termId, term: r.term, asOf: r.asOf, written: false },
+    }
+    renderNet(word, { pressed })
+    fireEvent.click(within(relatedRow(notYet.termId)).getByRole('button', { name: r.term }))
+    const box = within(relatedRow(notYet.termId)).getByTestId('term-note')
+    expect(box.textContent).toContain('知ってるにしました')
+    expect(box.querySelector('.term-note-notyet')).toBeNull()
+    // 押していない語（本文の印の note）の箱は今のまま添える
+    const other = marks().find((m) => m.dataset.dest === 'note' && m.dataset.termId !== r.termId)!
+    fireEvent.click(other)
+    expect(screen.getByTestId('term-note').querySelector('.term-note-notyet')?.textContent).toBe(FIXED_TEXTS.relatedNotYet)
+  })
+
+  it('行き先が ledger（言葉の台帳〔問J〕。W7 まで出ないが、型の上で扱える）: 箱を開き、決まった文は添えない', () => {
+    const { notYet } = MONTH.scenes.net
+    const word = shown(rawOf(notYet.fromWordId))
+    const base = netOf(word)
+    const net: DetailNet = {
+      ...base,
+      destinations: { ...base.destinations, [notYet.termId]: { kind: 'ledger', termId: notYet.termId } },
+    }
+    const { onOpenWord } = renderNet(word, { net })
+    const row = relatedRow(notYet.termId)
+    expect(row.dataset.dest).toBe('ledger')
+    fireEvent.click(within(row).getByRole('button', { name: word.related.find((r) => r.termId === notYet.termId)!.term }))
+    const box = within(row).getByTestId('term-note')
+    expect(box.dataset.kind).toBe('ledger')
+    expect(box.querySelector('.term-note-notyet')).toBeNull()
+    expect(within(box).getAllByTestId('term-note-search')).toHaveLength(2)
+    expect(onOpenWord).not.toHaveBeenCalled()
+  })
+
+  it('noteCloser（シート・パネルの Esc）: 箱が開いていれば箱だけを閉じて true（押したボタンへフォーカス）、無ければ false', () => {
+    const word = wordAt(FAKE_TOPIC_SCENES.person)
+    const noteCloser: { current: (() => boolean) | null } = { current: null }
+    renderNet(word, { noteCloser })
+    expect(noteCloser.current?.()).toBe(false)
+    const mark = marks()[0]
+    fireEvent.click(mark)
+    expect(screen.getByTestId('term-note')).toBeTruthy()
+    let closed = false
+    act(() => {
+      closed = noteCloser.current!()
+    })
+    expect(closed).toBe(true)
+    expect(screen.queryByTestId('term-note')).toBeNull()
+    expect(document.activeElement).toBe(mark)
+    expect(noteCloser.current?.()).toBe(false)
+  })
+
+  it('前の言葉から: つながる言葉の行の後ろに「〇〇（M/D）」を古い版から（h5 の小見出し）。押すと onOpenWord(その言葉の id)', () => {
+    const { deepen } = MONTH.scenes.net
+    const word = shown(rawOf(deepen.wordId))
+    const from = ALL.find((w) => w.id === deepen.fromWordId)!
+    const { onOpenWord } = renderNet(word)
+    const block = within(fieldOf('related')!).getByTestId('word-backlinks')
+    expect(block.previousElementSibling?.classList.contains('word-related-list')).toBe(true)
+    expect(within(block).getByRole('heading', { level: 5 }).textContent).toBe('前の言葉から')
+    const buttons = within(block).getAllByTestId('word-backlink')
+    expect(buttons.map((b) => b.dataset.wordId)).toEqual(netOf(word).backlinks.map((b) => b.id))
+    expect(buttons[0].dataset.wordId).toBe(deepen.fromWordId)
+    const p = parseEditionId(from.editionId)!
+    expect(buttons[0].textContent).toBe(`${from.word}（${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8, 10))}）`)
+    fireEvent.click(buttons[0])
+    expect(onOpenWord).toHaveBeenCalledWith(deepen.fromWordId)
+  })
+
+  it('つながる言葉が無くても、前の言葉があれば つながる言葉の欄を出す（行は無く、前の言葉からだけ）', () => {
+    const { deepen } = MONTH.scenes.net
+    const word = { ...shown(rawOf(deepen.wordId)), related: [] }
+    renderDetail(word, { net: { ...netOf(shown(rawOf(deepen.wordId))), terms: [] }, onOpenWord: vi.fn() })
+    const field = fieldOf('related')!
+    expect(within(field).queryAllByTestId('word-related')).toHaveLength(0)
+    expect(within(field).getAllByTestId('word-backlink')).toHaveLength(1)
+  })
+
+  it('来た道: back を渡すと詳細の頭に「← 〇〇へ戻る」（矢印は飾りで、読み上げの名前は「〇〇へ戻る」）。押すと onPress', () => {
+    const word = wordAt(2)
+    const onPress = vi.fn()
+    const { detail } = renderNet(word, { back: { wordId: 'w-prev', word: '△△指数', onPress } })
+    const back = screen.getByTestId('word-back')
+    expect(detail.firstElementChild).toBe(back)
+    expect(back.dataset.wordId).toBe('w-prev')
+    expect(back.textContent).toBe('←△△指数へ戻る')
+    expect(screen.getByRole('button', { name: '△△指数へ戻る' })).toBe(back)
+    fireEvent.click(back)
+    expect(onPress).toHaveBeenCalledTimes(1)
+    cleanup()
+    renderNet(word)
+    expect(screen.queryByTestId('word-back')).toBeNull()
   })
 })
 

@@ -1,6 +1,6 @@
 // 段階2の画面の CSS と TS・TSX の書き方の確かめ（docs/SPEC.md の 9.・10.。DS の src/calendarCss.test.ts の考え。設計: 段階2の 3.3）:
-// 本文の強調の色（--emphasis）を使うのは .emph の規則だけ（オレンジは起動アニメーション・アイコン・本文の強調だけ。D8）で、太字も付ける
-// （色だけに頼らない）。部品の CSS は E2E・見本のための testid の印（data-testid・data-kind・data-section など）を選ばず、見た目は
+// 段階2までの本文の強調の色（--emphasis）は、どの規則も使わない（オレンジは起動アニメーション・アイコンだけ。D8。言葉の版は強調を使わない
+// ので、強調の規則 .emph は W3b で消した。D24）。部品の CSS は E2E・見本のための testid の印（data-testid・data-kind・data-section など）を選ばず、見た目は
 // クラスで分ける（CSS が選ぶ data-* は外観と記事の字の大きさだけ）。部品の TS・TSX は色を直に書かない（DS の FRAME-166）。
 // CSS の色の値・字の比・幅の区分・視差効果の決まりは src/styles.test.ts で確かめる
 import { describe, expect, it } from 'vitest'
@@ -91,25 +91,18 @@ describe('確かめる道具', () => {
   })
 })
 
-describe('本文の強調の色（docs/SPEC.md の 9.・10.。作者は A: オレンジの字＋太字）', () => {
-  it('var(--emphasis) を使うのは .emph の規則だけ（ほかの部品・バッジ・印にオレンジを使わない）', () => {
+describe('本文の強調の色（docs/SPEC.md の 9.・10.。言葉の版は強調を使わない。D24）', () => {
+  it('var(--emphasis) をどの規則も使わない（部品・バッジ・印にオレンジを使わない。強調の規則 .emph も無い）', () => {
     const found: string[] = []
     for (const [name, source] of ALL_CSS) {
       for (const r of flatRules(source)) {
-        if (!r.body.includes('var(--emphasis)')) continue
-        if (r.selector !== '.emph') found.push(`${name}: ${r.selector}`)
+        if (r.body.includes('var(--emphasis)') || /(^|[^\w-])\.emph\b/.test(r.selector)) found.push(`${name}: ${r.selector}`)
       }
     }
     expect(found).toEqual([])
   })
 
-  it('.emph はオレンジの字と太字（色だけに頼らない）', () => {
-    const emph = ALL_CSS.flatMap(([, source]) => flatRules(source)).filter((r) => r.selector === '.emph')
-    expect(emph).toHaveLength(1)
-    expect(Object.fromEntries(declarationsOf(emph[0].body))).toEqual({ color: 'var(--emphasis)', 'font-weight': '700' })
-  })
-
-  it('TS・TSX にも --emphasis を書かない（style で色を付けない。強調は RichText の <strong class="emph"> だけ）', () => {
+  it('TS・TSX にも --emphasis を書かない（style で色を付けない）', () => {
     const found = Object.entries(CODE)
       .filter(([, source]) => stripTsComments(source).includes('--emphasis'))
       .map(([file]) => file)

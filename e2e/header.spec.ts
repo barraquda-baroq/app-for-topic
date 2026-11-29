@@ -3,7 +3,7 @@
 // - ヘッダーの版の表示「11/15（日）12:00版」（トップがどの形でも opened から出る）・押すと #/editions・版が無い時は出さない
 // - 同期の表示の8つの言葉と色の段・止まっている時は斜線の雲・同期できない理由の言葉・role="status" が無い（M・L はアイコンと字）
 // - S はアイコンだけのボタンで、押すと小窓に詳しい言葉（Esc・外を押すと閉じる）
-// - 設定の文字の大きさ（<html data-text-size> と --read-size）・「知ってる」にした語の一覧（__ts.know で付けて［戻す］）
+// - 設定の文字の大きさ（<html data-text-size> と --read-size）・「知ってる」にした言葉の一覧（__ts.know で付けて［戻す］）
 // - 幅 360px・600px でヘッダーがはみ出さない（S は名前を出さず、版の表示を出す）
 // 詳細の中身・前の版の表示・設定の一覧と詳細のつなぎは、ほかの塊の E2E（e2e/topic.spec.ts・e2e/flows.spec.ts）
 import { expect, test, type Page } from '@playwright/test'
@@ -239,8 +239,8 @@ test.describe('設定の文字の大きさ', { tag: ['@pc', '@s'] }, () => {
   })
 })
 
-test.describe('設定の「知ってる」にした語', { tag: ['@pc', '@s'] }, () => {
-  test('「知ってる」にした語が並び、［戻す］で外す（記録は on: false で残る）。0語なら「まだありません」', async ({
+test.describe('設定の「知ってる」にした言葉', { tag: ['@pc', '@s'] }, () => {
+  test('「知ってる」にした言葉が並び、［戻す］で外す（記録は on: false で残る）。0語なら「まだありません」', async ({
     page,
     isMobile,
   }) => {
@@ -259,7 +259,7 @@ test.describe('設定の「知ってる」にした語', { tag: ['@pc', '@s'] },
     await page.getByTestId('open-settings').click()
     const section = page.getByTestId('known-terms')
     await expect(section).toBeVisible()
-    await expect(section.getByRole('heading', { name: '「知ってる」にした語' })).toBeVisible()
+    await expect(section.getByRole('heading', { name: '「知ってる」にした言葉' })).toBeVisible()
     const row = section.locator(`li[data-term-id="${term.termId}"]`)
     await expect(row).toContainText(term.term)
     const undo = row.getByRole('button', { name: `「${term.term}」を戻す` })

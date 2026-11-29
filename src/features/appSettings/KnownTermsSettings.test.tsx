@@ -1,7 +1,8 @@
-// 設定の「『知ってる』にした語」（src/features/appSettings/KnownTermsSettings.tsx。docs/SPEC.md の 5.8・7.4。設計: 段階2の 1.13・4.1）:
-// 知ってる（on）の語だけを語の順に並べ、［戻す］で外す（ストアの unknow。記録は消さず on を false に。asOf はそのまま）・外した語は
-// 一覧から消え、フォーカスは次の語へ・0語なら「まだありません」・端末の中を読み終える前は「読み込み中…」・ほかの所（ほかの端末から届いた・
-// 詳細で押した）で変わるとその場で替わる。保存先（Dexie。fake-indexeddb）は本物
+// 設定の「『知ってる』にした言葉」（src/features/appSettings/KnownTermsSettings.tsx。docs/SPEC.md の 5.8・7.4。設計: 段階2の 1.13・4.1・
+// 作り直しの設計の 3.6）: 区切りの名前と押した意味の文（「知ってるにした言葉は、次から届けません。」。■）・知ってる（on）の語だけを語の順に
+// 並べ、［戻す］で外す（ストアの unknow。記録は消さず on を false に。asOf はそのまま）・外した語は一覧から消え、フォーカスは次の語へ・
+// 0語なら「まだありません」・端末の中を読み終える前は「読み込み中…」・ほかの所（ほかの端末から届いた・詳細で押した）で変わるとその場で
+// 替わる。保存先（Dexie。fake-indexeddb）は本物
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -9,7 +10,7 @@ import { createPersistence, type Persistence } from '../../db/persistence'
 import { termIdOf } from '../../domain/ids'
 import { flushNow, getRawUserRecords, initStore, know, resetStoreForTests, unknow, useApp } from '../../store/appStore'
 import { useToasts } from '../../store/uiStore'
-import { KnownTermsSettings } from './KnownTermsSettings'
+import { KNOWN_MEANING_TEXT, KNOWN_TERMS_LEAD, KNOWN_TERMS_TITLE, KnownTermsSettings } from './KnownTermsSettings'
 
 let p: Persistence
 
@@ -38,9 +39,29 @@ afterEach(() => {
 })
 
 describe('KnownTermsSettings', () => {
-  it('知ってるの語が無ければ「まだありません」（区切りの見出しは「『知ってる』にした語」）', () => {
+  it('区切りの名前は言葉の名前で、頭に押した意味の文（次から届けない。段階2の「用語の一覧と本文の印に出なくなる」は書かない）', () => {
     render(<KnownTermsSettings />)
-    const section = screen.getByRole('region', { name: '「知ってる」にした語' })
+    expect(KNOWN_TERMS_TITLE).toBe('「知ってる」にした言葉')
+    expect(KNOWN_MEANING_TEXT).toBe('知ってるにした言葉は、次から届けません。')
+    const section = screen.getByTestId('known-terms')
+    expect(within(section).getByRole('heading', { level: 2 }).textContent).toBe(KNOWN_TERMS_TITLE)
+    const lead = section.querySelector('.aset-card-lead')?.textContent ?? ''
+    expect(lead).toBe(KNOWN_TERMS_LEAD)
+    // 文そのものと比べる（押した意味の文の後ろの、［戻す］と時期で変わる言葉の文も。■）
+    expect(KNOWN_TERMS_LEAD).toBe(
+      '知ってるにした言葉は、次から届けません。［戻す］を押すと、また届けることがあります。時期で変わる言葉は、説明が新しくなると、もう一度届けることがあります。',
+    )
+    expect(lead.startsWith(KNOWN_MEANING_TEXT)).toBe(true)
+    // JSX の折り返しで日本語の句読点の後に空白が入らない
+    expect(lead).not.toMatch(/[、。］] /)
+    expect(lead).not.toContain('本文の印')
+    expect(lead).not.toContain('用語')
+    expect(lead).not.toContain('話題')
+  })
+
+  it('知ってるの語が無ければ「まだありません」（区切りの見出しは「『知ってる』にした言葉」）', () => {
+    render(<KnownTermsSettings />)
+    const section = screen.getByRole('region', { name: '「知ってる」にした言葉' })
     expect(section).toBe(screen.getByTestId('known-terms'))
     expect(within(section).getByTestId('known-terms-empty').textContent).toBe('まだありません')
     expect(within(section).queryByRole('list')).toBeNull()
@@ -102,7 +123,7 @@ describe('KnownTermsSettings', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: `「${order[0]}」を戻す` }))
     await user.click(screen.getByRole('button', { name: `「${order[0]}」を戻す` }))
     expect(screen.getByTestId('known-terms-empty').textContent).toBe('まだありません')
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: '「知ってる」にした語' }))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: '「知ってる」にした言葉' }))
   })
 
   it('ほかの所で「知ってる」が変わると（詳細で押した・ほかの端末から届いた）、その場で一覧も替わる（フォーカスは動かさない）', () => {

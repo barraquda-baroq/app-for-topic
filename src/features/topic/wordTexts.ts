@@ -3,8 +3,11 @@
 // 利害の断り・AI の見方の見出しの印と結び・道しるべと探すリンクの注・きっかけ・前にも・説明の裏付けの頭の1行。作り直しの設計の 2.4）は
 // src/domain/fixedTexts.ts にあり、ここでは足さない。言葉の直しは、ここの文だけを替える。
 // 言葉の版（W3a）で、段階2〜3の詳細の言葉（だから何？・当事者の主張・AI の見解と対立見解・経緯・用語・確かめられなかった点・続報・
-// 前の話題・CC BY の出典の頭の1行・順位の理由・出典の読んだ所）を消し、言葉の欄・AI の見方の中・出どころ4つの見出しに替えた
+// 前の話題・CC BY の出典の頭の1行・順位の理由・出典の読んだ所）を消し、言葉の欄・AI の見方の中・出どころ4つの見出しに替えた。
+// 言葉から言葉へ（W3b。作り直しの設計の 3.3 の 1・9・3.4）で、来た道の「〇〇へ戻る」・前の言葉から・言葉の箱の言葉を足した
+// （言葉の箱の「まだ詳しく取り上げていません」は決まった文 FIXED_TEXTS.relatedNotYet）
 import { aiLabel, WORD_FIELD_NAMES } from '../../domain/fixedTexts'
+import { parseEditionId } from '../../domain/ids'
 
 /**
  * 欄の見出し（詳細の中の並び。作り直しの設計の 3.3 の 5〜10。欄の名前は src/domain/fixedTexts.ts の WORD_FIELD_NAMES と同じ）。
@@ -80,10 +83,36 @@ export function knownUndoLabel(term: string): string {
   return `「${term}」の知ってるを${KNOWN_TEXTS.undo}`
 }
 
-/** 言葉の箱（W3b で作り替える） */
+/**
+ * 言葉の箱（本文の中の言葉・つながる言葉・また話題に の語を押した時に、その段落か行のすぐ下に開く。作り直しの設計の 3.4 の 2.・3.）。
+ * ［×］の読み上げの名前に語を入れる（詳細の中に箱を開ける語が並ぶので、どの語の箱かが分かるように）
+ */
 export const TERM_NOTE_TEXTS = {
   close: '説明を閉じる',
 } as const
+
+/** 言葉の箱の［×］の読み上げ（「「〇〇」の説明を閉じる」） */
+export function termNoteCloseLabel(term: string): string {
+  return `「${term}」の${TERM_NOTE_TEXTS.close}`
+}
+
+/** 言葉から言葉へ（作り直しの設計の 3.3 の 1・9・3.4） */
+export const NET_TEXTS = {
+  /** 前の言葉から の頭（「前の言葉から: 〇〇（11/20）・△△（11/22）」。この語をつながる言葉に持つ、30日の内の前の言葉） */
+  backlinks: '前の言葉から',
+} as const
+
+/** 来た道の「〇〇へ戻る」（詳細の頭。見える矢印「←」は飾りで、読み上げの名前には入れない） */
+export function backText(word: string): string {
+  return `${word}へ戻る`
+}
+
+/** 前の言葉からの1語（「〇〇（11/20）」。日付はその言葉の版の日。版の id が読めなければ語だけ） */
+export function backlinkText(word: string, editionId: string): string {
+  const p = parseEditionId(editionId)
+  if (!p) return word
+  return `${word}（${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8, 10))}）`
+}
 
 /** ［クリップ］（docs/SPEC.md の 7.6・9.） */
 export const CLIP_TEXTS = {

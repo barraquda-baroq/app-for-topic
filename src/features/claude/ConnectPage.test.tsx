@@ -2,13 +2,15 @@
 // タイトル・送信待ち・ログインの所・2.8 までの v1 の記録の所を外して、接続の数を 2 にした物）: 持ち主の確かめ・同期を待つ・コネクタの
 // 場所の固定（URL の uid・origin は使わない）・k は指紋だけを Firestore に書く・コネクタの版・［やめる］・この接続（名前・足す／入れ替える・
 // 2ある時・15分以内の許可・一覧で解除・一覧を読めなかった時・同じ名前）・ツールの許可の案内・テストの印。
-// 連携の記録を読み書きする所（connectorDoc.ts）・コネクタへ移る所（leave.ts）・コネクタ（fetch）は差し替える
+// 連携の記録を読み書きする所（connectorDoc.ts）・コネクタへ移る所（leave.ts）・コネクタ（fetch）は差し替える。
+// 作り物のコネクタの答えのデータの形の版は、このアプリの DATA_MODEL（言葉の版で 3。src/sync/appVersion.ts）に合わせる（W3c）
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoreApi, UseBoundStore } from 'zustand'
 import { useToasts } from '../../store/uiStore'
+import { DATA_MODEL } from '../../sync/appVersion'
 import { AppFrame } from '../../ui/Layout'
 import { CLAUDE_CAN, CLAUDE_CANNOT, CLAUDE_TOOLS, WRITES_HINT } from './claudeUi'
 import type { ConnectionApproval, ConnectorStatus } from './connectLogic'
@@ -106,7 +108,7 @@ beforeEach(() => {
   leave.leaveTo.mockReset()
   fetchMock.mockReset()
   fetchMock.mockImplementation(
-    async () => new Response(JSON.stringify({ uid: 'anon-uid', version: '0.1.0', model: 2 }), { status: 200 }),
+    async () => new Response(JSON.stringify({ uid: 'anon-uid', version: '0.1.0', model: DATA_MODEL }), { status: 200 }),
   )
   vi.stubGlobal('fetch', fetchMock)
   localStorage.clear()
@@ -282,16 +284,20 @@ describe('連携の画面', () => {
 
   it('コネクタのアカウントが持ち主と同じ・答えが無い時は先へ進まない。［やめる］では何も書かない', async () => {
     const user = userEvent.setup()
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ uid: 'owner-uid', model: 2 }), { status: 200 }))
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ uid: 'owner-uid', model: DATA_MODEL }), { status: 200 }),
+    )
     const first = renderPage()
     await screen.findByTestId('connect-identity-error')
     first.unmount()
 
     // コネクタがアプリより新しい版: 許可はできる（書き込めないことを知らせる）
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ uid: 'anon-uid', model: 3 }), { status: 200 }))
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ uid: 'anon-uid', model: DATA_MODEL + 1 }), { status: 200 }),
+    )
     renderPage()
     const form = await screen.findByTestId('connect-form')
-    expect(within(form).getByTestId('connect-model-warning').textContent).toContain('（3）')
+    expect(within(form).getByTestId('connect-model-warning').textContent).toContain(`（${DATA_MODEL + 1}）`)
     await user.click(within(form).getByTestId('connect-cancel'))
     expect(screen.getByTestId('connect-cancelled')).toBeTruthy()
     expect(doc.addConnection).not.toHaveBeenCalled()
@@ -309,6 +315,19 @@ describe('連携の画面', () => {
     )
     expect(screen.queryByTestId('connect-approve')).toBeNull()
     expect(doc.readConnectorDoc).not.toHaveBeenCalled()
+    expect(doc.addConnection).not.toHaveBeenCalled()
+  })
+
+  it('段階3の形のコネクタ（データの形 2）は、言葉の版のアプリ（3）より古いので許可させない', async () => {
+    expect(DATA_MODEL).toBe(3)
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ uid: 'anon-uid', version: '0.1.0', model: 2 }), { status: 200 }),
+    )
+    renderPage()
+    const old = await screen.findByTestId('connect-connector-old')
+    expect(old.textContent).toContain('（いまのコネクタは 0.1.0・データの形 2）')
+    expect(screen.queryByTestId('connect-approve')).toBeNull()
+    expect(screen.queryByTestId('connect-model-warning')).toBeNull()
     expect(doc.addConnection).not.toHaveBeenCalled()
   })
 

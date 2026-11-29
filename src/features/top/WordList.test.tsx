@@ -1,10 +1,13 @@
 // トップの言葉の一覧（src/features/top/WordList.tsx。作り直しの設計の 3.2・2.6）: 種類ごとの2つの区切り（きょうの話題の言葉・知っておきたい
 // 言葉。区切りの中は order の順。0語の区切りは出さない）・種類の分からない言葉と新しい形の記録の言葉は「そのほかの言葉」・欠けた言葉は
 // 飛ばす・画面を出した時の既読は下の「既読 n件」（1つ）に order の順で畳む・また話題に（前の言葉を出せる時は語を押すとその詳細、出せない
-// 時は一言の説明。今日の道しるべは決まりを通した URL だけをリンクにし、ホスト名を添える。注の決まった文）。作り物の版だけを使う
+// 時は語を押すと行のすぐ下に言葉の箱（一言の説明と探すリンク。Esc か［×］で閉じて語へフォーカスを戻す。W3b）。今日の道しるべは決まりを
+// 通した URL だけをリンクにし、ホスト名を添える。注の決まった文）。作り物の版だけを使う
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { FIXED_TEXTS } from '../../domain/fixedTexts'
 import { repairEdition, repairWord, type ShownAgainEntry, type ShownEdition, type ShownWord } from '../../domain/repair'
+import { searchLinks } from '../../domain/searchLinks'
 import { resetTopUiForTests } from '../../store/uiStore'
 import { makeFakeMonth, type FakeEdition } from '../../test/fixtures/fakeEditions'
 import { FAKE_OUTLETS } from '../../test/fixtures/fakeOutlets'
@@ -151,7 +154,7 @@ describe('また話題に（作り直しの設計の 2.6・3.2）', () => {
     expect(AGAIN[1].wordId).toBeNull()
   })
 
-  it('「語 — 決まった文」。前の言葉を出せる時は語のボタンでその詳細（onOpen）、出せない時は語の字と一言の説明', () => {
+  it('「語 — 決まった文」。前の言葉を出せる時は語のボタンでその詳細（onOpen）、出せない時は語のボタンで言葉の箱（開閉のボタン）', () => {
     const onOpen = vi.fn()
     render(<WordList view={viewOf({ again: AGAIN })} list={listOf()} onOpen={onOpen} />)
     const list = screen.getByTestId('again-list')
@@ -167,12 +170,88 @@ describe('また話題に（作り直しの設計の 2.6・3.2）', () => {
     expect(line(0)).toMatch(
       new RegExp(`^${AGAIN[0].term} — 前に取り上げた言葉が、また急上昇に出ていました（\\d+月\\d+日 \\d+時台）。$`),
     )
-    fireEvent.click(within(rows[0]).getByRole('button', { name: AGAIN[0].term }))
+    const open0 = within(rows[0]).getByRole('button', { name: AGAIN[0].term })
+    expect(open0.hasAttribute('aria-expanded')).toBe(false)
+    fireEvent.click(open0)
     expect(onOpen).toHaveBeenCalledWith(AGAIN[0].wordId)
-    expect(rows[0].querySelector('.again-one-line')).toBeNull()
-    // 出せない行: 語は押せない字で、一言の説明を添える
-    expect(within(rows[1]).queryByRole('button')).toBeNull()
-    expect(rows[1].querySelector('.again-one-line')?.textContent).toBe(AGAIN[1].oneLine)
+    expect(screen.queryByTestId('term-note')).toBeNull()
+    // 出せない行: 語は言葉の箱を開くボタン（一言の説明は箱の中。行には出さない）
+    const open1 = within(rows[1]).getByRole('button', { name: AGAIN[1].term })
+    expect(open1.getAttribute('aria-expanded')).toBe('false')
+    expect(rows[1].textContent).not.toContain(AGAIN[1].oneLine)
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('前の言葉を出せない行の語を押すと、行のすぐ下に言葉の箱（一言の説明・探すリンク。決まった文「まだ詳しく…」は無い）。何も知らせない', () => {
+    const onOpen = vi.fn()
+    render(<WordList view={viewOf({ again: AGAIN })} list={listOf()} onOpen={onOpen} />)
+    const row = screen.getAllByTestId('again-row')[1]
+    const button = within(row).getByRole('button', { name: AGAIN[1].term })
+    fireEvent.click(button)
+    const box = within(row).getByTestId('term-note')
+    expect(box.dataset.kind).toBe('ledger')
+    expect(box.dataset.termId).toBe(AGAIN[1].termId)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(button.getAttribute('aria-controls')).toBe(box.id)
+    // 箱は行の線（語 — 決まった文）のすぐ下、道しるべの上
+    expect(box.previousElementSibling?.classList.contains('again-line')).toBe(true)
+    expect(box.querySelector('.term-note-text')?.textContent).toBe(AGAIN[1].oneLine)
+    expect(box.textContent).not.toContain(FIXED_TEXTS.relatedNotYet)
+    const links = within(box).getAllByTestId('term-note-search')
+    expect(links.map((li) => li.querySelector('a')?.getAttribute('href'))).toEqual(searchLinks(AGAIN[1].term).map((s) => s.url))
+    // トップの箱には［知ってる］を置かない（押した語を書く詳細の外なので）
+    expect(within(box).queryByTestId('term-known')).toBeNull()
+    expect(fetchingElements({ within: '[data-testid="term-note"]', localHost: null })).toEqual([])
+    expect(onOpen).not.toHaveBeenCalled()
+    // もう一度押すと閉じる
+    fireEvent.click(button)
+    expect(screen.queryByTestId('term-note')).toBeNull()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('版が替わって行の語が替わると、開いていた箱は出さない（別の語の行に開かない）', () => {
+    const { rerender } = render(<WordList view={viewOf({ again: AGAIN })} list={listOf()} onOpen={() => {}} />)
+    const row = screen.getAllByTestId('again-row')[1]
+    fireEvent.click(within(row).getByRole('button', { name: AGAIN[1].term }))
+    expect(screen.getByTestId('term-note')).toBeTruthy()
+    const other: ShownAgainEntry = { ...AGAIN[1], termId: 'tother0000000', term: '□□条約' }
+    rerender(<WordList view={viewOf({ again: [AGAIN[0], other] })} list={listOf()} onOpen={() => {}} />)
+    expect(screen.queryByTestId('term-note')).toBeNull()
+    expect(
+      within(screen.getAllByTestId('again-row')[1]).getByRole('button', { name: '□□条約' }).getAttribute('aria-expanded'),
+    ).toBe('false')
+  })
+
+  it('箱は Esc か［×］で閉じ、語のボタンへフォーカスを戻す。Esc はほかへ届かせない（L の詳細のパネルを閉じない）', () => {
+    const outside = vi.fn()
+    document.addEventListener('keydown', outside)
+    try {
+      render(<WordList view={viewOf({ again: AGAIN })} list={listOf()} onOpen={() => {}} />)
+      const row = screen.getAllByTestId('again-row')[1]
+      const button = within(row).getByRole('button', { name: AGAIN[1].term })
+      fireEvent.click(button)
+      const box = within(row).getByTestId('term-note')
+      const searchLink = box.querySelector('a') as HTMLElement
+      searchLink.focus()
+      fireEvent.keyDown(searchLink, { key: 'Escape' })
+      expect(screen.queryByTestId('term-note')).toBeNull()
+      expect(document.activeElement).toBe(button)
+      expect(outside).not.toHaveBeenCalled()
+      // 日本語の変換を取り消す Esc では閉じない
+      fireEvent.click(button)
+      fireEvent.keyDown(within(row).getByTestId('term-note'), { key: 'Escape', isComposing: true })
+      expect(within(row).getByTestId('term-note')).toBeTruthy()
+      outside.mockClear()
+      fireEvent.click(within(row).getByRole('button', { name: `「${AGAIN[1].term}」の説明を閉じる` }))
+      expect(screen.queryByTestId('term-note')).toBeNull()
+      expect(document.activeElement).toBe(button)
+      // 箱が無い時の Esc は止めない
+      fireEvent.keyDown(button, { key: 'Escape' })
+      expect(outside).toHaveBeenCalledTimes(1)
+    } finally {
+      document.removeEventListener('keydown', outside)
+    }
   })
 
   it('今日の道しるべは、決まりに合う URL だけ新しい窓のリンクとホスト名。javascript: と http: の URL は文だけ。下に注の決まった文', () => {

@@ -2,7 +2,9 @@
 // テスト用のログインの印（localStorage の topic-studio:test-auth）で開く。テストの印の時は、連携の状態を読まず、連携の画面もクラウドと
 // コネクタに問い合わせない（テストからネットへ出ない）。コネクタの場所（__CONNECTOR_ORIGIN__）は開発サーバーのビルドの時に決まる
 // （connector.local.json か VITE_CONNECTOR_ORIGIN。CI には無いので「まだ用意されていません」。手元で用意してあれば URL とコピー）。
-// 連携の流れの全部（接続 → 同意 → 許可 → トークン → 道具）は、エミュレーターとコネクタの Worker を使う e2e/pairing.sync.spec.ts（B8）
+// 連携の流れの全部（接続 → 同意 → 許可 → トークン → 道具）は、エミュレーターとコネクタの Worker を使う e2e/pairing.sync.spec.ts（B8）。
+// 言葉の版（W3c。作り直しの設計の 3.6・8.）で、コネクタの説明のページ（同じホストの /connector/。新しい窓）へのリンクの場所を足した
+// （ページそのものと、/connector/ がアプリの画面に差し替わらない確かめは W5c）
 import { expect, test, type Page } from '@playwright/test'
 import { CLAUDE_CAN, CLAUDE_CANNOT, CLAUDE_TOOLS, TOOL_ALLOW_NOTES } from '../src/features/claude/claudeUi'
 import { collectDiagnosticsOnFailure, noHorizontalScroll } from './helpers'
@@ -25,7 +27,7 @@ test.describe('設定の「Claude との連携」（Firebase 無し）', { tag: 
     const claude = page.getByTestId('claude-settings')
     await expect(claude).toBeVisible()
     await expect(claude.getByRole('heading', { level: 2 })).toHaveText('Claude との連携')
-    // 「『知ってる』にした語」の下、「アカウント」の上
+    // 「『知ってる』にした言葉」の下、「アカウント」の上
     const order = await page
       .getByTestId('app-settings')
       .locator(':scope > section')
@@ -47,6 +49,19 @@ test.describe('設定の「Claude との連携」（Firebase 無し）', { tag: 
     await expect(guide).toHaveAttribute('href', /\/docs\/CONNECTOR\.md$/)
     await expect(guide).toHaveAttribute('target', '_blank')
     await expect(guide).toHaveAttribute('rel', 'noopener noreferrer')
+    await expect(guide).toHaveAccessibleName(/^手順を見る\s?（新しい窓で開きます）$/)
+
+    // コネクタの説明のページ: このアプリと同じホストの /connector/（相対の道）を、新しい窓で開く
+    const doc = claude.getByTestId('claude-connector-doc-link')
+    await expect(claude.getByTestId('claude-connector-doc')).toContainText('コネクタの説明のページ')
+    await expect(doc).toHaveAttribute('href', './connector/')
+    await expect(doc).toHaveAttribute('target', '_blank')
+    await expect(doc).toHaveAttribute('rel', 'noopener')
+    await expect(doc).toHaveAccessibleName(/^説明のページを開く\s?（新しい窓で開きます）$/)
+    const resolved = await doc.evaluate((a) => (a as HTMLAnchorElement).href)
+    expect(new URL(resolved).origin).toBe(new URL(page.url()).origin)
+    expect(new URL(resolved).pathname).toBe('/connector/')
+    expect(new URL(resolved).hash).toBe('')
 
     // テストの印でログインした時は、連携の状態を読まない（クラウドに問い合わせない）
     await expect(claude.getByTestId('claude-pairing-test')).toHaveText('テスト用のログインでは、連携の状態を読みません。')

@@ -4,6 +4,9 @@
 // 手順書（docs/CONNECTOR.md）へのリンク、Claude ができること・できないこと、claude.ai のツールの許可の案内（全部「常に許可」にする訳）。
 // NS から外した物: タイトルごとの「Claude に見せる」・手動の連携（コピーと貼り付け）・iPhone / Android のアプリの分岐（TS には無い）。
 // コネクタの場所がビルドに無い時（作者がまだ用意していない・別のパソコンでビルドした）は「コネクタはまだ用意されていません」。
+// 言葉の版（W3c。作り直しの設計の 3.6・8.）で、コネクタの説明のページ（アプリの公開の住所の /connector/。サイトの管理者向けに、取りに
+// 行く出どころ・回数・断り方を書いた静かなページ。ページそのものは W5c）へのリンクの場所を足した。リンクはこのアプリと同じホストの相対の道
+// （./connector/。書体のライセンスの全文と同じ置き方）で、新しい窓で開く（新しい窓で開く事は読み上げの名前でも伝える）。
 // 連携の記録は、ログインしていて、同期のエンジンが動き始めた後（状態がある = Firebase を読み込んだ後）だけ見張る。開発サーバーで
 // テストの印でログインした時（src/features/login/testAuth.ts。Firebase を使わない E2E）は、クラウドに問い合わせない（Firebase を使わずに
 // ログインした状態では同期のエンジンが動かないので、印が無くても問い合わせない）
@@ -13,6 +16,7 @@ import { notify, notifyError } from '../../store/uiStore'
 import { useSync } from '../../sync/controller'
 import { CopyIcon, ExternalLinkIcon } from '../../ui/icons'
 import { testAuthRequested } from '../login/testAuth'
+import { OUT_LINK_TEXTS } from '../topic/wordTexts'
 import { CLAUDE_CAN, CLAUDE_CANNOT, CLAUDE_TOOLS, TOOL_ALLOW_NOTES, TOOL_ALLOW_TITLE } from './claudeUi'
 import { CONNECTOR_ORIGIN, connectorMcpUrl } from './connectLogic'
 import type { ConnectorState } from './connectorDoc'
@@ -27,6 +31,21 @@ import './claude.css'
 
 /** セットアップの手順（リポジトリの docs/CONNECTOR.md） */
 export const CONNECTOR_GUIDE_URL = 'https://github.com/barraquda-baroq/app-for-topic/blob/HEAD/docs/CONNECTOR.md'
+
+/**
+ * コネクタの説明のページ（アプリの公開の住所の /connector/。public/connector/index.html。作り直しの設計の 8.）。このアプリと同じホストの
+ * 相対の道（ハッシュの行き先の外。Firebase Hosting はディレクトリの index.html を出す）
+ */
+export const CONNECTOR_DOC_URL = './connector/'
+
+/** 説明のページの行の言葉 */
+export const CONNECTOR_DOC_TEXTS = {
+  label: 'コネクタの説明のページ',
+  desc: 'コネクタが取りに行く出どころ・回数・断り方を、サイトの管理者に向けて書いたページです。',
+  open: '説明のページを開く',
+  /** 新しい窓で開く事の読み上げ（src/features/topic/wordTexts.ts の OUT_LINK_TEXTS と同じ言葉） */
+  newWindow: OUT_LINK_TEXTS.newWindow,
+} as const
 
 /** コネクタの場所がビルドに無い時の文 */
 export const CONNECTOR_UNSET_TEXT = 'コネクタはまだ用意されていません（docs/CONNECTOR.md）'
@@ -141,6 +160,27 @@ export function ClaudeSettings() {
           >
             <ExternalLinkIcon />
             手順を見る
+            <span className="visually-hidden">{OUT_LINK_TEXTS.newWindow}</span>
+          </a>
+        </div>
+      </div>
+
+      <div className="aset-row" data-testid="claude-connector-doc">
+        <div className="aset-row-label">
+          <span>{CONNECTOR_DOC_TEXTS.label}</span>
+          <span className="aset-row-desc">{CONNECTOR_DOC_TEXTS.desc}</span>
+        </div>
+        <div className="aset-row-control">
+          <a
+            className="btn btn-ghost"
+            href={CONNECTOR_DOC_URL}
+            target="_blank"
+            rel="noopener"
+            data-testid="claude-connector-doc-link"
+          >
+            <ExternalLinkIcon />
+            {CONNECTOR_DOC_TEXTS.open}
+            <span className="visually-hidden">{CONNECTOR_DOC_TEXTS.newWindow}</span>
           </a>
         </div>
       </div>

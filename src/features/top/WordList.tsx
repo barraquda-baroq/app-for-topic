@@ -4,17 +4,20 @@
 //      選んだ語が世の中で話題とは限らないため（名前は src/domain/fixedTexts.ts の WORD_KIND_SECTION_LABELS）
 //   2. 種類の分からない言葉（後の版の値）と新しい形の記録の言葉は、その後ろの「そのほかの言葉」に order の順で（落とさずに出す所。開発。■）
 //   3. また話題に（版の again。前に届けた語が、また急上昇に出た時。2つまで。〔問I〕）: 「語 — 決まった文」。前の言葉を端末の30日の内に
-//      出せる時（wordId がある）は語を押すとその詳細、出せない時は一言の説明を添える。今日の道しるべ（記事の題・社名・リンク）を下に。
+//      出せる時（wordId がある）は語を押すとその詳細、出せない時（30日より前に届けた語）は語を押すと、その行のすぐ下に言葉の箱
+//      （一言の説明と探すリンク。src/features/topic/TermNote.tsx の kind ledger。作り直しの設計の 2.6・3.4 の 2.。1度に1つ。Esc か［×］で
+//      閉じ、語のボタンへフォーカスを戻す。箱を開いた事は何も記録しない: D21）。今日の道しるべ（記事の題・社名・リンク）を下に。
 //      5語の札とは見た目を分け、数で急かさない
 //   4. 「既読 n件」: 画面を出した時に既読だった言葉は、ここに order の順で畳む（沈める並びは呼ぶ側が画面を出した時に決め、その画面の間は
 //      変えない。画面を出した後に読んだ言葉は、その場で淡くするだけ。設計: 段階2の 1.6）。開け閉めの鍵は区切りの名前 'all'
 //      （src/store/uiStore.ts の foldKey）
 // 端末にもクラウドにも無いと分かった言葉（missing）は飛ばす。testid は word-section（data-kind）・word-card・again-list・again-row
-import { useId, type JSX } from 'react'
+import { useId, useState, type JSX, type KeyboardEvent } from 'react'
 import { againText, FIXED_TEXTS, WORD_KIND_SECTION_LABELS } from '../../domain/fixedTexts'
 import type { ShownAgainEntry, ShownWord } from '../../domain/repair'
 import type { EditionView } from '../../store/appStore'
 import { ArticleLink } from '../topic/OriginLinks'
+import { TermNote } from '../topic/TermNote'
 import { ReadFold } from './ReadFold'
 import { NewerWordCard, WordCard } from './WordCard'
 import { LIST_TEXTS } from './texts'
@@ -135,16 +138,32 @@ export function AgainList({
   onOpen: (wordId: string) => void
 }): JSX.Element | null {
   const headId = useId()
+  const noteId = `${headId}-term-note`
+  // 開いている言葉の箱（行の番号と語・押した語のボタン。閉じた時にフォーカスを戻す。版が替わって行が替われば開いていない物にする）
+  const [open, setOpen] = useState<{ index: number; termId: string; button: HTMLButtonElement } | null>(null)
   if (!again.length) return null
   const anyArticles = again.some((a) => a.articles.length > 0)
+  const closeNote = () => {
+    const button = open?.button
+    setOpen(null)
+    if (button?.isConnected) button.focus()
+  }
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Escape' || !open || again[open.index]?.termId !== open.termId) return
+    // 日本語の変換を取り消す Esc では閉じない（src/ui/Modal.tsx と同じ）。箱だけを閉じ、L の詳細のパネルまで届かせない
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    e.stopPropagation()
+    closeNote()
+  }
   return (
-    <section className="again-list" aria-labelledby={headId} data-testid={testIds.againList}>
+    <section className="again-list" aria-labelledby={headId} data-testid={testIds.againList} onKeyDown={onKeyDown}>
       <h2 id={headId} className="again-head">
         {LIST_TEXTS.again}
       </h2>
       <ul className="again-rows">
         {again.map((a, i) => {
           const wordId = a.wordId
+          const isOpen = open?.index === i && open.termId === a.termId
           return (
             <li
               key={`${a.termId}-${i}`}
@@ -159,11 +178,28 @@ export function AgainList({
                     {a.term}
                   </button>
                 ) : (
-                  <span className="again-term">{a.term}</span>
+                  <button
+                    type="button"
+                    className="again-open"
+                    aria-expanded={isOpen}
+                    aria-controls={isOpen ? noteId : undefined}
+                    onClick={(e) => {
+                      if (isOpen) closeNote()
+                      else setOpen({ index: i, termId: a.termId, button: e.currentTarget })
+                    }}
+                  >
+                    {a.term}
+                  </button>
                 )}
                 <span className="again-text"> — {againText(a.at)}</span>
               </p>
-              {!wordId && a.oneLine ? <p className="again-one-line">{a.oneLine}</p> : null}
+              {!wordId && isOpen ? (
+                <TermNote
+                  term={{ termId: a.termId, term: a.term, line: a.oneLine, asOf: null, kind: 'ledger' }}
+                  id={noteId}
+                  onClose={closeNote}
+                />
+              ) : null}
               {a.articles.length ? (
                 <ul className="again-articles">
                   {a.articles.map((x, j) => (

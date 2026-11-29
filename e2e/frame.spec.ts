@@ -42,7 +42,7 @@ test.describe('ログインの画面', { tag: ['@pc', '@s'] }, () => {
     expect(await logo.evaluate((e) => getComputedStyle(e).fontFamily)).toContain('Roboto Mono')
     await expect(page.getByTestId('login-date')).toHaveText(/^(SUN|MON|TUE|WED|THU|FRI|SAT) · \d{4}\.\d{2}\.\d{2}$/)
     await expect(page.getByText('TOPIC STUDIO', { exact: true })).toBeVisible()
-    await expect(page.getByText('v0.1', { exact: true })).toBeVisible()
+    await expect(page.getByText('v0.2', { exact: true })).toBeVisible()
     await expect(page).toHaveTitle('ログイン — Topic Studio')
 
     const button = page.getByRole('button', { name: 'Google でログイン' })
@@ -107,7 +107,7 @@ test.describe('空のトップ画面', { tag: ['@pc', '@s'] }, () => {
     await expect(page.getByTestId('app-settings')).toBeVisible()
     for (const id of ['display-settings', 'known-terms', 'claude-settings', 'account-settings', 'install-help', 'about-app'])
       await expect(page.getByTestId(id)).toBeVisible()
-    await expect(page.getByTestId('about-version')).toHaveText('Topic Studio 0.1')
+    await expect(page.getByTestId('about-version')).toHaveText('Topic Studio 0.2')
     await expect(page.getByTestId('about-font-license')).toHaveAttribute('href', './licenses/RobotoMono-OFL.txt')
     await noHorizontalScroll(page)
     await page.getByTestId('settings-back').click()

@@ -275,8 +275,7 @@
   list-style: none;
 }
 
-.again-line,
-.again-one-line {
+.again-line {
   margin: 0;
   font-size: 14px;
   line-height: 1.6;
@@ -284,12 +283,8 @@
   overflow-wrap: anywhere;
 }
 
-.again-term {
-  font-weight: 700;
-  color: var(--text);
-}
-
-/* 前の言葉の詳細を開く語（字のリンクの見た目。指で押せる高さ） */
+/* 前の言葉の詳細か、言葉の箱（前の言葉を端末で出せない行。行のすぐ下に開く。.term-note は src/features/topic/topic.css）を開く語
+   （字のリンクの見た目。指で押せる高さ） */
 .again-open {
   display: inline-flex;
   align-items: center;
