@@ -3,9 +3,10 @@
 // 決まった文（7.1）は src/domain/fixedTexts.ts、トップの状態の1行の文は src/domain/editionStatus.ts（domain の選び方が文も返すため）に
 // あり、ここから読み直す。どの言葉も見本の ■11 などで作者に確かめる（言葉の直しは、ここの文だけを替える）。
 // 知らせ方は D9 のとおり静か（数字のアイコン・通知を出さない。版の数は字で出す）。
-// 段階3で、空の時の文（EMPTY_NOTE。Q8 の A）・カードの出典の言葉（outletsText。Q19 のあわせての A。言葉は fixedTexts.ts の SOURCE_WORDS）・
-// L の空の列の1行（SECTION_TEXTS.columnEmpty。Q18 の A）を替えた・足した（段階3の設計の 3.2・3.4）
-import { editionNameText, FIXED_TEXTS, reasonKindLabel, SOURCE_WORDS } from '../../domain/fixedTexts'
+// 段階3で、空の時の文（EMPTY_NOTE。Q8 の A）を替えた（段階3の設計の 3.2）。
+// 言葉の版（作り直しの設計の 3.2。W3a）で、総合・ジャンル・国内｜世界の区切りの言葉・カードの重大印・続報・出典の言葉（outletsText）・
+// L の空の列の1行を消し、一覧のそのほかの区切り・また話題に・カードの印（訂正あり・前にも）と、この版の選び方の数だけの文に替えた
+import { editionNameText, FIXED_TEXTS, reasonKindLabel } from '../../domain/fixedTexts'
 import { parseEditionId } from '../../domain/ids'
 
 export { newerEditionText, notArrivedText, waitingEditionText } from '../../domain/editionStatus'
@@ -22,26 +23,22 @@ export function editionNameOfId(editionId: string): string | null {
 export const EMPTY_TITLE = 'まだ版はありません'
 /** 版が1つも無い時の添え書き（作者に伺っている Q8 の今の決め方 A。答えで替わるのはこの文だけ） */
 export const EMPTY_NOTE = '12:00版と20:00版が、ここに届きます。'
-/** 出せる版が無く、届いた版の話題が端末にそろうのを待っている時（top-waiting。docs/SPEC.md の 7.8 の「版を出す条件」） */
+/** 出せる版が無く、届いた版の言葉が端末にそろうのを待っている時（top-waiting。docs/SPEC.md の 7.8 の「版を出す条件」） */
 export const WAITING_TEXT = '版を受け取っています…'
 
-// ---------- トップの区切り（設計: 段階2の 1.3・1.4） ----------
+// ---------- トップの一覧（言葉の版。作り直しの設計の 3.2。W3a） ----------
+// 区切りの名前（「きょうの話題の言葉」「知っておきたい言葉」）は src/domain/fixedTexts.ts の WORD_KIND_SECTION_LABELS
 
-export const SECTION_TEXTS = {
-  /** S・M のいちばん上の区切り（版の order の順） */
-  all: '総合',
-  allNote: '今日知るべき順',
-  /** L の国内・世界の列の添え書き */
-  columnNote: '知るべき順',
-  /** L の国内の列のいちばん下の、地域の分からない話題（後の版の値）の区切り */
-  other: 'そのほか',
-  /** 話題が新しい形の記録の時の、押せない淡いカード（docs/SPEC.md の 7.1） */
-  newerTopic: FIXED_TEXTS.newerRecord,
+export const LIST_TEXTS = {
   /**
-   * L の国内・世界の列に話題が1本も無い版の、見出しの下の1行（作者に伺っている Q18 の今の決め方 A。答えで替わるのはこの文だけ。
-   * 段階3の設計の 3.4。今の出どころでは世界の話題がほとんど入らない）
+   * 種類の分からない言葉（後の版の値）と新しい形の記録の言葉の区切り（開発。2つの区切りのどちらにも入れられない言葉を落とさずに出す所。
+   * ■ で見てもらう）
    */
-  columnEmpty: { jp: 'この版には国内の話題がありません', world: 'この版には世界の話題がありません' },
+  other: 'そのほかの言葉',
+  /** 言葉が新しい形の記録の時の、押せない淡いカード（docs/SPEC.md の 7.1） */
+  newerWord: FIXED_TEXTS.newerRecord,
+  /** また話題に の区切りの見出し（〔問I〕。2.6） */
+  again: 'また話題に',
 } as const
 
 /** 既読を沈めた所（「既読 5件」。docs/SPEC.md の 9.） */
@@ -49,46 +46,28 @@ export function readFoldText(count: number): string {
   return `既読 ${count}件`
 }
 
-// ---------- 一覧のカード（設計: 段階2の 1.5・1.15・1.16・1.17） ----------
+// ---------- 一覧のカード（作り直しの設計の 3.2。ことば・読み・一言で・印） ----------
 
 export const CARD_TEXTS = {
-  /** 重大印の札（色に頼らない。docs/SPEC.md の 6.3・10.） */
-  major: '重大',
-  /** 続報の話題（followUp がある） */
-  followUp: '続報',
-  /** もっと新しい続報が端末にある（前の版・追いつきだけ） */
-  hasNewer: '続報あり',
-  /** 訂正のある話題（■4 の A） */
+  /** 訂正のある言葉（■4 の A） */
   corrected: '訂正あり',
-  /** 照合した話題（check がある） */
-  checked: '照合済み',
+  /** 前に見出しとして届けた言葉（prevDate がある。詳細は「前にも取り上げました（M/D）。」） */
+  prevDate: '前にも',
 } as const
 
-/** 出典の社を頭から何社出すか（360px で1行に収める。開発。設計: 段階2の 1.5） */
-export const OUTLETS_SHOWN = 2
-
-/**
- * 出典にした所（「出典: 〇〇省・△△庁 ほか（3か所）」。outletNames の頭から2つ、3つ以上なら「ほか」、括弧に nか所 = 長さ。
- * docs/SPEC.md の 5.10。段階3で outletNames は出典の社だけから作る（読んでいない所は数えない。段階3の設計の 1.5）。
- * 言葉は src/domain/fixedTexts.ts の SOURCE_WORDS（Q19 のあわせて）。0 は null
- */
-export function outletsText(outletNames: readonly string[]): string | null {
-  if (!outletNames.length) return null
-  const head = outletNames.slice(0, OUTLETS_SHOWN).join('・')
-  const more = outletNames.length > OUTLETS_SHOWN ? ' ほか' : ''
-  return `${SOURCE_WORDS.card}: ${head}${more}（${outletNames.length}${SOURCE_WORDS.cardUnit}）`
-}
-
-// ---------- この版の選び方（docs/SPEC.md の 6.5・7.2。■14 の A。設計: 段階2の 1.22） ----------
+// ---------- この版の選び方（作り直しの設計の 1.5 の 9。数だけ。選ばなかった語の一覧は出さない） ----------
 
 export const CHOICE_TEXTS = {
   title: 'この版の選び方',
-  notChosen: '選ばなかった見出し',
 } as const
 
-/** 「候補 312 件から20本を選びました」（候補の数が分からない時は書かない） */
-export function choiceCountText(candidateCount: number, chosen: number): string {
-  return `候補 ${candidateCount} 件から${chosen}本を選びました`
+/**
+ * 「急上昇の語と発表 34件を見て、いま話題 3語・定番 2語を選びました」（見た信号の数が分からない時は、見た数の所を書かない）。
+ * 数はどれも字で出す（数字のアイコンにしない。D9）
+ */
+export function choiceText(candidateCount: number | null, trend: number, staple: number): string {
+  const seen = candidateCount === null ? '' : `急上昇の語と発表 ${candidateCount}件を見て、`
+  return `${seen}いま話題 ${trend}語・定番 ${staple}語を選びました`
 }
 
 // ---------- 前の版（#/e/{id}。設計: 段階2の 1.8・2.） ----------
@@ -115,7 +94,7 @@ export const CATCH_UP_TEXTS = {
   title: '追いつき',
   /** 追いつきの画面の下の添え書き */
   note: '見た版は、ここに出なくなります',
-  /** 追いつく話題が0本 */
+  /** 追いつく言葉が0語 */
   empty: '追いつく版はありません',
 } as const
 
@@ -133,7 +112,7 @@ export const EDITIONS_TEXTS = {
   toNewest: 'いちばん新しい版を見る',
   /** 版の記録が1つも無い（作れなかった印も無い） */
   empty: EMPTY_TITLE,
-  /** 話題がまだそろわない版（押せる。開くと「版を受け取っています…」） */
+  /** 言葉がまだそろわない版（押せる。開くと「版を受け取っています…」） */
   receiving: '受け取り中',
   /** 新しい形の記録の版（押せない） */
   newer: FIXED_TEXTS.newerRecord,

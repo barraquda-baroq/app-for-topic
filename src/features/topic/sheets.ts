@@ -1,19 +1,21 @@
-// 話題の詳細の開け閉めと履歴（docs/SPEC.md の 9.・14.5）。DS の src/features/calendar/common/sheets.ts の「同じ行き先に state.sheet を
+// 言葉の詳細の開け閉めと履歴（docs/SPEC.md の 9.・14.5）。DS の src/features/calendar/common/sheets.ts の「同じ行き先に state.sheet を
 // 積む」形を写した物（DS の iPhone の絵の手当て whenScreenClean と、登録の画面の分は外した）。
 // 詳細は行き先にせず、開いている画面（トップ・前の版・追いつき）の行き先のまま、履歴の state に { sheet, sheetPage } を積む
 // （行き先にすると、移るたびに一覧が先頭へ戻り、今の版の一覧が作り直されるため。DS と同じ。開発。設計: 段階2）。
 // ［×］・Esc・背景で閉じる時は履歴を1つ戻す（戻る物が無い時は state.sheet を外して置き換える）。OS の「戻る」でも state.sheet が
-// 無くなるので閉じる。もう開いている時に開く（前の話題・続報へのリンク）は置き換えて、履歴を増やさない。
-// どこに出すか（S・M は下からのシート、L は side の列に重ねるパネル。差し込み口が無ければ真ん中の小さな画面）は
-// src/features/topic/TopicHost.tsx が決める。L の列は PanelSlot（差し込み口）を置き、出ている間だけ usePanelSlots に入る
+// 無くなるので閉じる。もう開いている時に開く（一覧のほかのカード・言葉から言葉へ進む時）は置き換えて、履歴を増やさない。
+// どこに出すか（S・M は下からのシート、L は右のパネル。差し込み口が無ければ真ん中の小さな画面）は src/features/topic/TopicHost.tsx が
+// 決める。L のトップは右に PanelSlot（差し込み口）を置き、出ている間だけ usePanelSlots に入る。
+// 言葉の版（作り直しの設計の 3.1・3.2。W3a）で、L の一覧が1列になったので、パネルの側を「右」の1つにした（段階2の ■7 の「開いたカードと
+// 反対の列に重ねる」は列が1つになって成り立たない）。言葉から言葉へ進む時の「来た道」を state に持つのは W3b
 import { createElement, useContext, useLayoutEffect, useMemo, useRef, type JSX } from 'react'
 import { UNSAFE_DataRouterContext, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
 
-/** L で詳細を重ねる列（国内・世界） */
-export type PanelSide = 'jp' | 'world'
+/** L で詳細を出す側（いつも右。作り直しの設計の 3.1） */
+export type PanelSide = 'right'
 
-/** 履歴の state.sheet。side は L で重ねる列（S・M と、列の無い画面は null） */
+/** 履歴の state.sheet。side は L でパネルを出す側（差し込み口の無い画面は null = L でも真ん中の小さな画面） */
 export interface TopicSheetState {
   kind: 'topic'
   id: string
@@ -22,7 +24,7 @@ export interface TopicSheetState {
 
 /**
  * このページの読み込みの印。詳細を開いた時に state に一緒に置き、読み込み直した後に残った state.sheet と見分ける
- * （読み込み直した後は、その話題が端末にあれば TopicHost が開き直し、無ければ閉じる。docs/SPEC.md の 9.。DS と同じ）
+ * （読み込み直した後は、その言葉が端末にあれば TopicHost が開き直し、無ければ閉じる。docs/SPEC.md の 9.。DS と同じ）
  */
 export const PAGE_ID = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 
@@ -33,7 +35,7 @@ export interface SheetHistoryState {
   sheetPage?: string
 }
 
-const PANEL_SIDES: readonly PanelSide[] = ['jp', 'world']
+const PANEL_SIDES: readonly PanelSide[] = ['right']
 
 /** 履歴の state から、開いている詳細（無い・形の違う物は null） */
 export function sheetOf(state: unknown): TopicSheetState | null {
@@ -52,8 +54,8 @@ export function openedOnThisPage(state: unknown): boolean {
 }
 
 /** navigate の state にそのまま渡す物（開発用のフック・テストも使う） */
-export function sheetState(topicId: string, side: PanelSide | null): { sheet: TopicSheetState; sheetPage: string } {
-  return { sheet: { kind: 'topic', id: topicId, side }, sheetPage: PAGE_ID }
+export function sheetState(wordId: string, side: PanelSide | null): { sheet: TopicSheetState; sheetPage: string } {
+  return { sheet: { kind: 'topic', id: wordId, side }, sheetPage: PAGE_ID }
 }
 
 /** 履歴の state から詳細の印を外した物（ほかの物は残す） */
@@ -98,10 +100,10 @@ export interface TopicSheetApi {
   /** 開いている詳細（無ければ null） */
   current: TopicSheetState | null
   /**
-   * 開く（もう開いている時は置き換え。履歴を増やさない）。side を渡さない時は、もう開いている詳細の列のまま（前の話題へのリンクで
+   * 開く（もう開いている時は置き換え。履歴を増やさない）。side を渡さない時は、もう開いている詳細の側のまま（言葉から言葉へ進む時に
    * パネルが真ん中の小さな画面に替わらないように）、開いていなければ null
    */
-  openTopic: (topicId: string, opts?: { side?: PanelSide | null }) => void
+  openTopic: (wordId: string, opts?: { side?: PanelSide | null }) => void
   /** 閉じる（履歴を1つ戻す。戻る物が無ければ state.sheet を外して置き換え） */
   closeTopic: () => void
 }
@@ -116,11 +118,11 @@ export function useTopicSheet(): TopicSheetApi {
   const location = useLocation()
   const actions = useMemo(
     () => ({
-      openTopic: (topicId: string, opts?: { side?: PanelSide | null }) => {
+      openTopic: (wordId: string, opts?: { side?: PanelSide | null }) => {
         const loc = currentLocation()
         const open = sheetOf(loc.state)
         const side = opts && 'side' in opts ? (opts.side ?? null) : (open?.side ?? null)
-        const state: SheetHistoryState = { ...withoutSheet(loc.state), ...sheetState(topicId, side) }
+        const state: SheetHistoryState = { ...withoutSheet(loc.state), ...sheetState(wordId, side) }
         void navigate({ pathname: loc.pathname, search: loc.search }, { state, replace: open !== null })
       },
       closeTopic: () => {
@@ -146,14 +148,15 @@ export function useTopicSheet(): TopicSheetApi {
   return useMemo(() => ({ current, ...actions }), [current, actions])
 }
 
-/** L の列の差し込み口（列ごとに1つ。出ている間だけ要素が入る。パネルは side の差し込み口へ createPortal する） */
+/** L の差し込み口（側ごとに1つ。今は右だけ。出ている間だけ要素が入る。パネルは side の差し込み口へ createPortal する） */
 export const usePanelSlots: UseBoundStore<StoreApi<Record<PanelSide, HTMLElement | null>>> = create<
   Record<PanelSide, HTMLElement | null>
->(() => ({ jp: null, world: null }))
+>(() => ({ right: null }))
 
 /**
- * L の列が置く差し込み口（列の一覧の兄弟に置く。列の中で position: absolute; inset: 0。空の間は箱を持たず、押せる所も持たない。
- * src/styles.css の .panel-slot）。出ている間だけ usePanelSlots に入る（testid panel-slot・data-side）
+ * L のトップが置く差し込み口（トップの右の置き場（.top-panel-lane。src/features/top/top.css）の中に1つだけ置く。置き場いっぱいに
+ * position: absolute; inset: 0。空の間は箱を持たず、押せる所も持たない。src/styles.css の .panel-slot）。出ている間だけ usePanelSlots に
+ * 入る（testid panel-slot・data-side）
  */
 export function PanelSlot({ side }: { side: PanelSide }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
@@ -161,7 +164,7 @@ export function PanelSlot({ side }: { side: PanelSide }): JSX.Element {
     const el = ref.current
     usePanelSlots.setState({ [side]: el } as Partial<Record<PanelSide, HTMLElement | null>>)
     return () => {
-      // 同じ列の差し込み口が先に置き替わっていたら、新しい方を消さない
+      // 同じ側の差し込み口が先に置き替わっていたら、新しい方を消さない
       if (usePanelSlots.getState()[side] === el)
         usePanelSlots.setState({ [side]: null } as Partial<Record<PanelSide, HTMLElement | null>>)
     }

@@ -38,6 +38,7 @@ function edition(id: string): ShownEdition {
     notChosen: [],
     window: null,
     usage: null,
+    again: [],
   }
 }
 
@@ -45,10 +46,11 @@ const ready = (id: string): EditionView => ({
   kind: 'ready',
   editionId: id,
   edition: edition(id),
-  topics: [],
-  newerTopics: [],
+  words: [],
+  newerWords: [],
   missing: [],
   corrections: {},
+  again: [],
 })
 
 function open(view: EditionView | null, follow = true) {

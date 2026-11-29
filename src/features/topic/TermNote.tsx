@@ -4,17 +4,28 @@
 // （TopicDetail）が受け持つ（Esc は document に付けない。先に登録したシートの Esc が先に動いて、シートごと閉じるため）。
 // ［知ってる］は押した後も語を消さずに「知ってるにしました ［取り消す］」に替える（その場で消すと一覧が動き、押し間違いを戻せない。
 // 書くのは詳細を閉じた時。src/features/topic/useKnownPresses.ts）。用語の一覧（詳細の下）も同じ部品（KnownControl）を使う。
+// 詳細には見出しとつながる言葉の行ごとに［知ってる］が並ぶので、ボタンの読み上げの名前に語を入れる（「「〇〇」を知ってる」。見える字は
+// そのまま。src/features/topic/wordTexts.ts の knownPressLabel・knownUndoLabel）
 // props の名前に know を使わない（docs/SPEC.md の 16.6 の 59）
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { asOfText } from '../../domain/fixedTexts'
-import type { TopicTerm } from '../../domain/types'
 import { XIcon } from '../../ui/icons'
 import { testIds } from '../top/testIds'
-import { KNOWN_TEXTS, TERM_NOTE_TEXTS } from './detailTexts'
+import { KNOWN_TEXTS, knownPressLabel, knownUndoLabel, TERM_NOTE_TEXTS } from './wordTexts'
 import type { KnownPress, PressedTerm } from './useKnownPresses'
 
+/**
+ * 説明の箱の語（言葉の版で段階2の用語 TopicTerm が無くなったので、ここで決めた形。W3a は名前の差し替えだけ。言葉の箱への作り替えは W3b）
+ */
+export interface NoteTerm {
+  termId: string
+  term: string
+  explanation: string
+  asOf: string | null
+}
+
 export interface KnownControlProps {
-  term: Pick<TopicTerm, 'termId' | 'term' | 'asOf'>
+  term: Pick<NoteTerm, 'termId' | 'term' | 'asOf'>
   /** 押した語（まだ押していなければ undefined） */
   pressed: PressedTerm | undefined
   onPressKnown: (term: KnownPress) => void
@@ -42,6 +53,7 @@ export function KnownControl({ term, pressed, onPressKnown, onUndoKnown }: Known
         className="btn btn-sm term-known"
         data-testid={testIds.termKnown}
         data-term-id={term.termId}
+        aria-label={knownPressLabel(term.term)}
         onClick={() => {
           onPressKnown({ termId: term.termId, term: term.term, asOf: term.asOf })
           setFocusNext('undo')
@@ -58,6 +70,7 @@ export function KnownControl({ term, pressed, onPressKnown, onUndoKnown }: Known
           ref={undoRef}
           type="button"
           className="btn btn-sm btn-ghost term-known-undo"
+          aria-label={knownUndoLabel(term.term)}
           onClick={() => {
             onUndoKnown(term.termId)
             setFocusNext('press')
@@ -71,7 +84,7 @@ export function KnownControl({ term, pressed, onPressKnown, onUndoKnown }: Known
 }
 
 export interface TermNoteProps extends KnownControlProps {
-  term: TopicTerm
+  term: NoteTerm
   /** 箱の要素の id（語のボタンの aria-controls） */
   id: string
   /** ［×］（箱を閉じて、語のボタンへフォーカスを戻す） */

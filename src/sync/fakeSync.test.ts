@@ -1,16 +1,16 @@
 // 偽のクラウド（src/test/fakeCloud.ts。エンジンと同じ決まりで送受信する）で確かめる同期の場面（docs/SPEC.md の 16.3 の「偽のクラウド」・7.8）。
-// エミュレーター無しで速く回す。16.3 の行の場面（2台の既読・電波の無い間の「知ってる」・返事が届かない書き込み・話題が先で版の記録が後・
-// 版の記録が無い話題・30日の削除と端末の中の削除・0時をまたぐ既読・ほかの端末の30日の削除・訂正の届く順）に、初めての受け取りの2段と
+// エミュレーター無しで速く回す。16.3 の行の場面（2台の既読・電波の無い間の「知ってる」・返事が届かない書き込み・言葉が先で版の記録が後・
+// 版の記録が無い言葉・30日の削除と端末の中の削除・0時をまたぐ既読・ほかの端末の30日の削除・訂正の届く順）に、初めての受け取りの2段と
 // 30日の手入れの決まり（時計の進んだ端末・1日2,000件・1日1回）、持ち主・データの形の版を足した（エミュレーターでも確かめる。16.3）。
-// 記録は作り物だけ（src/test/fixtures/fakeEditions.ts。「〇〇市」・https://example.com/…）
+// 記録は作り物だけ（src/test/fixtures/fakeEditions.ts。1つの版は言葉5つ。「〇〇税」・https://example.com/…）。表の名前は topics のまま
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AnyRecord } from '../db/persistence'
 import { correctionIdOf, editionIdOf, isExpiredDocId, termIdOf } from '../domain/ids'
 import { addDaysToDate, firstSyncSinceMs, isWithinRetention, jstStartOfDayMs, retentionBoundary } from '../domain/jst'
 import { pressKnownTerm } from '../domain/known'
-import type { CorrectionRecord, KnownTerm, ReadMark, Topic } from '../domain/types'
+import type { CorrectionRecord, KnownTerm, ReadMark, WordItem } from '../domain/types'
 import { FakeCloud, FakeDevice, settle, type FakeDeviceOptions } from '../test/fakeCloud'
-import { FAKE_MODEL, RULING_JP_KEY, fakeRecordsOf, makeFakeEdition, makeFakeMonth } from '../test/fixtures/fakeEditions'
+import { FAKE_MODEL, fakeRecordsOf, makeFakeEdition, makeFakeMonth } from '../test/fixtures/fakeEditions'
 import { DATA_MODEL } from './appVersion'
 import { encodeRecord, recordDocOf } from './codec'
 
@@ -60,7 +60,7 @@ const readOf = async (d: FakeDevice, editionId: string) => (await d.userRecords(
 const knownOf = async (d: FakeDevice, termId: string) => (await d.userRecords()).knownTerms[termId] as KnownTerm | undefined
 
 /** 作り物の訂正（コネクタが足す形。docs/SPEC.md の 7.1 の「訂正」） */
-function correctionFor(topic: Topic, text: string, createdAt: number): CorrectionRecord {
+function correctionFor(topic: WordItem, text: string, createdAt: number): CorrectionRecord {
   return {
     id: correctionIdOf({ topicId: topic.id, text }),
     v: 1,
@@ -75,10 +75,11 @@ function correctionFor(topic: Topic, text: string, createdAt: number): Correctio
   }
 }
 
-const press = { termId: termIdOf(RULING_JP_KEY), term: '与党' }
+/** 押す語（作り物の語。docs/SPEC.md の 7.4） */
+const press = { termId: termIdOf('〇〇税'), term: '〇〇税' }
 
 describe('2台の既読（docs/SPEC.md の 7.8 の「既読・知ってるを送る・受け取る」）', () => {
-  it('PC で1本目、スマホで2本目を読み、スマホは版の一覧も見た → 両方の端末で両方とも既読・見た（private に置く）', async () => {
+  it('PC で1語目、スマホで2語目を読み、スマホは版の一覧も見た → 両方の端末で両方とも既読・見た（private に置く）', async () => {
     const cloud = newCloud()
     const fake = makeFakeEdition({ date: UNTIL, slot: '12', seed: 'two-devices' })
     seed(cloud, fake)
@@ -116,12 +117,12 @@ describe('電波の無い間に「知ってる」と外す', () => {
     await pc.unknow(press.termId)
     await settle(pc, phone)
     for (const d of [phone, pc]) {
-      expect(await knownOf(d, press.termId)).toMatchObject({ on: false, term: '与党', asOf: '2026-12' })
+      expect(await knownOf(d, press.termId)).toMatchObject({ on: false, term: '〇〇税', asOf: '2026-12' })
       expect(await d.p.outboxCount()).toBe(0)
     }
   })
 
-  it('両方の端末で受け取った後に、電波の無い PC で外し、スマホは新しい説明の話題で押し直した → 外した。asOf は新しい方', async () => {
+  it('両方の端末で受け取った後に、電波の無い PC で外し、スマホは新しい説明の言葉で押し直した → 外した。asOf は新しい方', async () => {
     const cloud = newCloud()
     const phone = await started(cloud, 'phone')
     const pc = await started(cloud, 'pc')
@@ -185,22 +186,23 @@ describe('返事が届かない書き込み', () => {
 })
 
 describe('版を出す条件（docs/SPEC.md の 7.8 の「版を出す条件」）', () => {
-  it('話題が先・版の記録が後に届く → 版の記録が届き、order の話題がそろうまで出さない', async () => {
+  it('言葉が先・版の記録が後に届く → 版の記録が届き、order の言葉がそろうまで出さない', async () => {
     const cloud = newCloud()
     const a = await started(cloud, 'A')
     const fake = makeFakeEdition({ date: UNTIL, slot: '12', seed: 'arrive-late' })
     const id = fake.edition.id
+    expect(fake.topics).toHaveLength(5)
     cloud.add('termPacks', fake.termPack)
-    for (const t of fake.topics.slice(0, 10)) cloud.add('topics', t)
+    for (const t of fake.topics.slice(0, 2)) cloud.add('topics', t)
     await a.receive()
-    expect(await a.p.topicsOfEdition(id)).toHaveLength(10)
+    expect(await a.p.topicsOfEdition(id)).toHaveLength(2)
     expect(await a.shownEdition(id)).toEqual({ kind: 'none' })
-    // 版の記録が届いても、最後の1本がまだ無ければ出さない
-    for (const t of fake.topics.slice(10, 19)) cloud.add('topics', t)
+    // 版の記録が届いても、最後の1つがまだ無ければ出さない
+    for (const t of fake.topics.slice(2, 4)) cloud.add('topics', t)
     cloud.add('editions', fake.edition)
     await a.receive()
-    expect(await a.shownEdition(id)).toEqual({ kind: 'waiting', missing: [fake.topics[19].id] })
-    cloud.add('topics', fake.topics[19])
+    expect(await a.shownEdition(id)).toEqual({ kind: 'waiting', missing: [fake.topics[4].id] })
+    cloud.add('topics', fake.topics[4])
     await a.receive()
     const shown = await a.shownEdition(id)
     expect(shown.kind).toBe('ready')
@@ -209,34 +211,34 @@ describe('版を出す条件（docs/SPEC.md の 7.8 の「版を出す条件」�
     expect(await a.p.outboxCount()).toBe(0)
   })
 
-  it('最初の受け取りが終わっても欠けている話題は直接読む。クラウドにも無ければ、そろっている話題だけで出す', async () => {
+  it('最初の受け取りが終わっても欠けている言葉は直接読む。クラウドにも無ければ、そろっている言葉だけで出す', async () => {
     const cloud = newCloud()
     const late = makeFakeEdition({ date: UNTIL, slot: '12', seed: 'old-updated' })
     const broken = makeFakeEdition({ date: UNTIL, slot: '20', seed: 'connector-bug' })
-    // 1本は32日の窓より前に書かれていて、購読では届かない（直接読めば届く）
-    for (const t of late.topics.slice(0, 19)) cloud.add('topics', t)
-    cloud.add('topics', late.topics[19], { at: NOW - 40 * DAY })
+    // 1つは32日の窓より前に書かれていて、購読では届かない（直接読めば届く）
+    for (const t of late.topics.slice(0, 4)) cloud.add('topics', t)
+    cloud.add('topics', late.topics[4], { at: NOW - 40 * DAY })
     cloud.add('editions', late.edition)
-    // コネクタの不具合: 1本がクラウドに無い
+    // コネクタの不具合: 1つがクラウドに無い
     for (const t of broken.topics.slice(1)) cloud.add('topics', t)
     cloud.add('editions', broken.edition)
     const a = await started(cloud, 'A')
     expect(a.downloaded).toBe(true)
     const w1 = await a.shownEdition(late.edition.id)
     const w2 = await a.shownEdition(broken.edition.id)
-    expect(w1).toEqual({ kind: 'waiting', missing: [late.topics[19].id] })
+    expect(w1).toEqual({ kind: 'waiting', missing: [late.topics[4].id] })
     expect(w2).toEqual({ kind: 'waiting', missing: [broken.topics[0].id] })
     const reads = cloud.readsOf('A')
-    const got = await a.fetchTopics([late.topics[19].id, broken.topics[0].id])
-    expect(got).toEqual({ found: [late.topics[19].id], missing: [broken.topics[0].id] })
+    const got = await a.fetchTopics([late.topics[4].id, broken.topics[0].id])
+    expect(got).toEqual({ found: [late.topics[4].id], missing: [broken.topics[0].id] })
     expect(cloud.readsOf('A') - reads).toBe(2)
     expect((await a.shownEdition(late.edition.id)).kind).toBe('ready')
     const shown = await a.shownEdition(broken.edition.id, new Set(got.missing))
     expect(shown).toMatchObject({ kind: 'ready', missing: [broken.topics[0].id] })
-    expect(shown.kind === 'ready' && shown.topics).toHaveLength(19)
+    expect(shown.kind === 'ready' && shown.topics).toHaveLength(4)
   })
 
-  it('版の記録が無い話題（途中で止まった回）は出さない。版の order に無い話題も出さない。作れなかった印だけの枠も版として出さない', async () => {
+  it('版の記録が無い言葉（途中で止まった回）は出さない。版の order に無い言葉も出さない。作れなかった印だけの枠も版として出さない', async () => {
     const cloud = newCloud()
     const aborted = makeFakeEdition({ date: UNTIL, slot: '12', seed: 'aborted-try' })
     const final = makeFakeEdition({ date: UNTIL, slot: '12', seed: 'final-try' })
@@ -247,7 +249,7 @@ describe('版を出す条件（docs/SPEC.md の 7.8 の「版を出す条件」�
     expect(await a.shownEdition(aborted.edition.id)).toEqual({ kind: 'none' })
     seed(cloud, final)
     await a.receive()
-    expect(await a.p.topicsOfEdition(final.edition.id)).toHaveLength(40)
+    expect(await a.p.topicsOfEdition(final.edition.id)).toHaveLength(10)
     const shown = await a.shownEdition(final.edition.id)
     expect(shown.kind === 'ready' && shown.topics.map((t) => t.id)).toEqual(final.edition.order)
 
@@ -260,7 +262,7 @@ describe('版を出す条件（docs/SPEC.md の 7.8 の「版を出す条件」�
 })
 
 describe('訂正の届く順（docs/SPEC.md の 7.8 の「訂正を足す・出す」）', () => {
-  it('訂正が話題より後に届く・先に届く → どちらも話題に付く。話題の無い訂正は出さない', async () => {
+  it('訂正が言葉より後に届く・先に届く → どちらも言葉に付く。言葉の無い訂正は出さない', async () => {
     const cloud = newCloud()
     const e1 = makeFakeEdition({ date: addDaysToDate(UNTIL, -1), slot: '20', seed: 'corr-1' })
     const e2 = makeFakeEdition({ date: UNTIL, slot: '12', seed: 'corr-2' })
@@ -268,7 +270,7 @@ describe('訂正の届く順（docs/SPEC.md の 7.8 の「訂正を足す・出�
     seed(cloud, e1)
     const a = await started(cloud, 'A')
 
-    const after = correctionFor(e1.topics[0], '〇〇市の発表の日付は 11月13日ではなく 11月14日でした', cloud.now)
+    const after = correctionFor(e1.topics[0], '〇〇省の発表の日付は 11月13日ではなく 11月14日でした', cloud.now)
     cloud.add('corrections', after)
     await a.receive()
     const s1 = await a.shownEdition(e1.edition.id)
@@ -292,7 +294,7 @@ describe('訂正の届く順（docs/SPEC.md の 7.8 の「訂正を足す・出�
 })
 
 describe('30日で消す（docs/SPEC.md の 7.8 の「30日で消す」「端末の中で消す」）', () => {
-  it('1台がクラウドから消し、2台目は0件。1日たつと端末の中からも消える（訂正も話題と同じ日に消える）。削除の印は書かない', async () => {
+  it('1台がクラウドから消し、2台目は0件。1日たつと端末の中からも消える（訂正も言葉と同じ日に消える）。削除の印は書かない', async () => {
     const cloud = newCloud()
     const month = makeFakeMonth({ until: UNTIL, days: 35 })
     seed(cloud, month)
@@ -302,10 +304,10 @@ describe('30日で消す（docs/SPEC.md の 7.8 の「30日で消す」「端末
     // 端末には30日の内の版だけ（初めての受け取りの32日の窓の前の2日分も入れない）
     const kept = month.editions.filter((e) => e.edition.date >= firstKeptDate)
     expect((await a.p.listEditions()).map((e) => e.id)).toEqual(kept.map((e) => e.edition.id))
-    // 30日の内でいちばん古い版を既読にし、その話題に訂正を足す（次の日に消える物）
+    // 30日の内でいちばん古い版を既読にし、その言葉に訂正を足す（次の日に消える物）
     const edge = kept[0]
     await a.markRead(edge.edition.id, edge.topics[0].id, { seen: true })
-    const edgeFix = correctionFor(edge.topics[0], '〇〇市の新しい橋の長さは 320メートルではなく 330メートルでした', cloud.now)
+    const edgeFix = correctionFor(edge.topics[0], '基準の日の値は 320 ではなく 330 でした', cloud.now)
     cloud.add('corrections', edgeFix)
     await settle(a, b)
     expect((await b.p.correctionsOfTopic(edge.topics[0].id)).map((c) => c.id)).toEqual([edgeFix.id])
@@ -328,7 +330,7 @@ describe('30日で消す（docs/SPEC.md の 7.8 の「30日で消す」「端末
     expect((await b.maintain()).total).toBe(0)
     expect(await a.maintain()).toMatchObject({ skipped: 'done-today', total: 0 })
 
-    // 次の日: 端末の中で消す（日付が変わった後の最初の送受信で）。訂正も話題と同じ日に消える
+    // 次の日: 端末の中で消す（日付が変わった後の最初の送受信で）。訂正も言葉と同じ日に消える
     cloud.tick(DAY)
     await a.sync()
     expect((await a.p.listEditions()).some((e) => e.id === edge.edition.id)).toBe(false)
@@ -382,7 +384,7 @@ describe('30日で消す（docs/SPEC.md の 7.8 の「30日で消す」「端末
       )
     }
     const a = await started(cloud, 'A')
-    // 古い話題は32日の窓より前なので受け取らない
+    // 古い記録は32日の窓より前なので受け取らない
     expect(await a.p.topicsOfEdition(old)).toEqual([])
     expect(await a.maintain()).toMatchObject({ skipped: 'no-server-time' })
     await a.know({ ...press, asOf: null })
@@ -460,7 +462,7 @@ describe('電波の無い間に読んだ既読（docs/SPEC.md の 7.8 の「送�
 })
 
 describe('初めての受け取り（docs/SPEC.md の 7.8 の「版と話題を受け取る」）', () => {
-  it('「知ってる」は全部、版・話題は端末の時計 − 32日より後に書かれた物だけを読む。位置は購読を始めた位置まで進み、firstSync は消える', async () => {
+  it('「知ってる」は全部、版・言葉は端末の時計 − 32日より後に書かれた物だけを読む。位置は購読を始めた位置まで進み、firstSync は消える', async () => {
     const cloud = newCloud()
     const month = makeFakeMonth({ until: UNTIL, days: 35, seed: 'first-sync' })
     seed(cloud, month)
@@ -477,7 +479,7 @@ describe('初めての受け取り（docs/SPEC.md の 7.8 の「版と話題を�
     expect(a.downloaded).toBe(true)
     expect(a.knownReads).toBe(1)
     expect(await knownOf(a, old.id)).toEqual(old)
-    // 30日より前の版・話題は端末に無い
+    // 30日より前の版・言葉は端末に無い
     for (const e of await a.p.listEditions()) expect(isWithinRetention(e.id.slice(0, 10), NOW), e.id).toBe(true)
     // 読んだ文書の数: 持ち主・データの形の版・「知ってる」1・32日の窓の中の文書（辞書の束を除く）・private の空の問い合わせ1
     const since = firstSyncSinceMs(NOW)

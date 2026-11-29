@@ -58,8 +58,8 @@ describe('seed-emulator の引数', () => {
 
 describe('seed-emulator の結果の文', () => {
   const plan = {
-    counts: { editions: 68, topics: 1360, termPacks: 68, editionFails: 1, corrections: 4 },
-    total: 1501,
+    counts: { editions: 68, topics: 340, termPacks: 68, editionFails: 1, corrections: 4 },
+    total: 481,
     newestEditionId: '2026-11-15-12',
     until: '2026-11-15',
     untilSlot: '12',
@@ -70,7 +70,7 @@ describe('seed-emulator の結果の文', () => {
   it('書いた数・いちばん新しい版・32日より前の数と、ログインの仕方を出す', () => {
     const text = report(plan, 'uid-1', parseArgs([]))
     expect(text).toContain('users/uid-1/records')
-    expect(text).toContain('版 68・話題 1,360・辞書の束 68・作れなかった印 1・訂正 4（合わせて 1,501件）')
+    expect(text).toContain('版 68・言葉 340・辞書の束 68・作れなかった印 1・訂正 4（合わせて 481件）')
     expect(text).toContain('2026-11-15-12')
     expect(text).toContain('32日）より前: 111件')
     expect(text).toContain("__ts.signInForTest('dev-author')")

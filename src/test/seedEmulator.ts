@@ -1,13 +1,14 @@
 // 作り物の版を Firebase エミュレーターに入れる道具の中身（docs/SPEC.md の 16.3 の「エミュレーターに入れる」）。scripts/seed-emulator.mjs
 // （npm run seed:emu -- --days 35）が vite の runnerImport でこのファイルを読み込んで動かし、同期の E2E（e2e/data.sync.spec.ts）も
 // 同じ物を使う（どちらも同じ形の文書になるように）。
-// - 作り物の版は src/test/fixtures/fakeEditions.ts の makeFakeMonth から作り、fakeRecordsOf の順（作った時刻の順。辞書の束 → 話題 → 版）に書く
+// - 作り物の版は src/test/fixtures/fakeEditions.ts の makeFakeMonth から作り（1つの版は言葉5つ）、fakeRecordsOf の順（作った時刻の順。
+//   同じ時刻なら言葉 → 辞書の束 → 版。辞書の束は版と同じ commit の頭に書くので、版と同じ時刻。作り直しの設計の 2.7・4.3）に書く
 // - 書くのは管理者の権限（Authorization: Bearer owner。ルールを通らない。src/test/emulatorAdmin.ts の adminWriteRecords）で、
 //   コネクタと同じ外側の8つの欄（chunks: 0・deleted: false・device: 'claude-connector'。src/sync/codec.ts の encodeRecord。7.7）
 // - updated は記録の作った時刻（版の日時に合わせた過去の時刻）。日数を32日より多くすると、初めての受け取りの窓（端末の時計 − 32日。7.8）
 //   より前の物も混ざり、新しい端末が受け取らない事を目で確かめられる
 // - 今より後の updated は書かない（購読の位置が先に進み、その後にアプリが書いた記録を受け取れなくなるため）。いちばん新しい版の枠は、
-//   既定では2時間より前に始まった枠（訂正は版の 85分後まで足すので、どの記録も今より前になる）
+//   既定では2時間より前に始まった枠（訂正は枠の時刻の 85分後まで足すので、どの記録も今より前になる）
 // - コネクタを試す時（エミュレーターにつないだ開発サーバーと wrangler dev）は、持ち主の記録 config/owner と連携の記録
 //   config/connector（コネクタの匿名のアカウント。src/test/emulatorAdmin.ts の adminWriteConnector）も書く（設計の 2.2）
 // エミュレーター（127.0.0.1:8080。プロジェクト demo-topic-studio）にだけ書く。本物のプロジェクトには届かない。
@@ -28,7 +29,7 @@ export const SEED_DEFAULTS = {
   sub: 'dev-author',
 } as const
 
-/** いちばん新しい版の枠を、今からこれより前に始まった枠にする（訂正は版の 85分後まで足すので、どの記録も今より前になる） */
+/** いちばん新しい版の枠を、今からこれより前に始まった枠にする（訂正は枠の時刻の 85分後まで足すので、どの記録も今より前になる） */
 export const SEED_LATEST_SLOT_AGO_MS = 2 * 60 * 60 * 1000
 
 /** いちばん新しい版の枠の既定（2時間より前に始まった、いちばん新しい枠） */
@@ -38,7 +39,7 @@ export function seedWindow(nowMs: number): { until: string; untilSlot: Slot } {
 }
 
 export interface SeedOptions {
-  /** 何日分か（3以上。makeFakeMonth の days） */
+  /** 何日分か（3〜724。makeFakeMonth の days。npm run seed:emu の --days は 3〜366） */
   days?: number
   /** 乱数の種 */
   seed?: string

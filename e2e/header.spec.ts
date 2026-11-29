@@ -245,12 +245,12 @@ test.describe('設定の「知ってる」にした語', { tag: ['@pc', '@s'] },
     isMobile,
   }) => {
     await openTop(page)
-    // 開いている版の話題の用語を1つ選んで「知ってる」にする（開発用のフック。画面の［知ってる］は詳細の塊）
+    // 開いている版の言葉の見出しの語を1つ選んで「知ってる」にする（開発用のフック。画面の［知ってる］は詳細の見出しとつながる言葉の行）
     const term = await page.evaluate(async (file) => {
       const m = (await import(/* @vite-ignore */ file)) as typeof import('../src/store/appStore')
       const view = m.useApp.getState().opened.view
-      const t = view?.kind === 'ready' ? view.topics.flatMap((x) => x.terms)[0] : undefined
-      return t ? { termId: t.termId, term: t.term } : null
+      const w = view?.kind === 'ready' ? view.words[0] : undefined
+      return w ? { termId: w.termId, term: w.word } : null
     }, '/src/store/appStore.ts')
     expect(term).not.toBeNull()
     if (!term) return

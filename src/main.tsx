@@ -54,22 +54,22 @@ if (import.meta.env.DEV) {
     /** 作り物の版を端末に入れる（受け取った物として。送信待ちに積まない。入れた数・いちばん新しい版・場面の id を返す） */
     putFakeEditions: (opts?: TestEditionsOptions) => putFakeEditions(opts),
     /**
-     * 段階1の既読: 話題を読んだにする（src/store/devActions.ts。ストアの markRead の結果を返す）。画面の操作（詳細を開く）は段階2で作った。
-     * このフックは E2E と見本が場面を作るのに使う
-     */
-    markRead: (topicId: string) => markReadTopic(topicId),
-    /**
-     * 段階1の「知ってる」: 開いている版の話題の用語から、語を「知ってる」にする（ストアの know の結果を返す）。画面の操作（詳細の［知ってる］）は
+     * 段階1の既読: 言葉を読んだ（詳細を開いた）にする（src/store/devActions.ts。ストアの markRead の結果を返す）。画面の操作（詳細を開く）は
      * 段階2で作った。このフックは E2E と見本が場面を作るのに使う
+     */
+    markRead: (wordId: string) => markReadTopic(wordId),
+    /**
+     * 段階1の「知ってる」: 開いている版の言葉の見出しの語か、つながる言葉の行の語を「知ってる」にする（ストアの know の結果を返す）。画面の
+     * 操作（詳細の［知ってる］）は段階2で作った。このフックは E2E と見本が場面を作るのに使う
      */
     know: (termId: string) => knowTerm(termId),
     /** 段階2の見た版（追いつきの見本・E2E）: 版の一覧を見たにする（ストアの markSeen の結果を返す） */
     markSeen: (editionId: string) => markSeenEdition(editionId),
     /**
-     * 段階2の詳細（詳細の E2E がトップのカードを待たずに開く）: 今の行き先のまま履歴の state に詳細の印を積む（side は L で重ねる列。
-     * 渡さなければ null。src/features/topic/sheets.ts の sheetState。開けたら true）
+     * 段階2の詳細（詳細の E2E がトップのカードを待たずに開く）: 今の行き先のまま履歴の state に詳細の印を積む（side は L でパネルを出す側
+     * 'right'（トップのカードと同じ）。渡さなければ null = L は真ん中の小さな画面。src/features/topic/sheets.ts の sheetState。開けたら true）
      */
-    openTopic: (topicId: string, side?: PanelSide | null) => openTopicSheet(appRouter(), topicId, side ?? null),
+    openTopic: (wordId: string, side?: PanelSide | null) => openTopicSheet(appRouter(), wordId, side ?? null),
     /** ログインしているアカウント（持ち主の関所のテスト用） */
     syncUid: () => useSync.getState().user?.uid ?? null,
     /** 画面のテスト用: 新しい版を受け取った時の帯（本物の UpdateBanner）を出す。［更新する］を押すと updateApplied() が true になる */

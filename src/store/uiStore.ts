@@ -2,7 +2,8 @@
 // 表示の設定は localStorage の topic-studio:prefs に保存する（同期しない。使えない環境でも既定値で動く。docs/SPEC.md の 7.5・14.3）。
 // DS の src/store/uiStore.ts から、DS だけの設定（最後のモード・登録の画面・リストの畳んだ状態）を外した物
 // （DS は NS の物から、resolveAppearance・migratePrefs・THEME_COLORS・トースト・attempt・アプリの更新の仕組みを写した）。
-// 段階2で、記事の字の大きさ（textSize）と、端末に覚えないトップの画面の状態（useTopUi）を足した
+// 段階2で、記事の字の大きさ（textSize）と、端末に覚えないトップの画面の状態（useTopUi）を足した。言葉の版（作り直しの設計の 3.1・3.2）で、
+// トップは S・M・L とも1列の一覧になったので、覚える位置をジャンルの区切り・列ごとの位置から、一覧の位置だけにした
 import { create } from 'zustand'
 import { DomainError } from '../domain/types'
 
@@ -119,18 +120,17 @@ export const usePrefs = create<PrefsState>((set, get) => ({
 // ---------- トップの画面の状態（端末に覚えない。docs/SPEC.md の 7.5・9.。設計: 段階2の 1.1・1.6・2.） ----------
 
 /**
- * 版ごとの、トップを離れた時の位置（ほかの画面から戻った時に戻す）。scroll は、S・M はページ（'page'）、L は列ごと（'jp'・'world'。
- * ページは動かさず列の中だけスクロールするため）の位置（px）。section は S・M の切り替えの列の今の区切り（L は null）
+ * 版ごとの、トップを離れた時の位置（ほかの画面から戻った時に戻す）。scroll は一覧の位置（px。S・M・L とも1列の一覧で、ページの位置。
+ * 作り直しの設計の 3.2）
  */
 export interface TopPlace {
-  scroll: Record<string, number>
-  section: string | null
+  scroll: number
 }
 
 interface TopUiState {
   /**
    * 開いている「既読 n件」（foldKey(版の id, 区切り) → true）。アプリを開くたびに全部畳んで始める（端末に覚えない。DS の S・M の
-   * リストと同じ作り）
+   * リストと同じ作り）。区切りは画面が決める名前（一覧に1つなら 'all'、種類の区切りごとなら言葉の種類）
    */
   openFolds: Record<string, true>
   /** 版ごとの、トップを離れた時の位置（読み込み直した・開き直した時は無いので先頭から） */
@@ -141,7 +141,7 @@ interface TopUiState {
   setPlace: (editionId: string, place: TopPlace) => void
 }
 
-/** 「既読 n件」の開け閉めの鍵（版の id と区切り。区切りは S・M の 'all'・ジャンル、L の 'jp'・'world'・'other'） */
+/** 「既読 n件」の開け閉めの鍵（版の id と区切り。区切りは一覧の 'all' か言葉の種類の区切り。作り直しの設計の 3.2） */
 export function foldKey(editionId: string, section: string): string {
   return `${editionId}\n${section}`
 }

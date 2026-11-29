@@ -1,10 +1,11 @@
-// L の列に重ねる詳細のパネル（docs/SPEC.md の 9. の「詳細」。設計: 段階2の 1.4・2.・4.1）: 差し込み口へ出す・重ねた列の一覧（差し込み口の
-// 兄弟）だけを inert にし、閉じると戻す（前から inert の物は触らない）・開くと見出しへ、閉じると開いた所へフォーカス・Esc で閉じる・
+// L の右の詳細のパネル（docs/SPEC.md の 9. の「詳細」。設計: 段階2の 1.4・2.・4.1・作り直しの設計の 3.2）: 差し込み口へ出す・重ねて隠れる物
+// （差し込み口の兄弟）だけを inert にし、閉じると戻す（前から inert の物は触らない。言葉の版のトップは差し込み口を右の置き場にだけ置くので、
+// 一覧は inert にならない: 差し込み口の兄弟でない物は inert にしない）・開くと見出しへ、閉じると開いた所へフォーカス・Esc で閉じる・
 // 小さな画面（クリップの窓）が開いている間は Esc で閉じず、窓だけが閉じてフォーカスがクリップのボタンへ戻る・変換中の Esc では閉じない
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState, type JSX } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { repairTopic, type ShownTopic } from '../../domain/repair'
+import { repairWord, type ShownWord } from '../../domain/repair'
 import { makeFakeEdition } from '../../test/fixtures/fakeEditions'
 import { FAKE_OUTLETS } from '../../test/fixtures/fakeOutlets'
 import { Modal } from '../../ui/Modal'
@@ -17,15 +18,15 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'clipboard')
 })
 
-const TOPIC = (() => {
-  const r = repairTopic(makeFakeEdition({ date: '2026-11-15', slot: '12', seed: 'topic-panel' }).topics[0], {
+const WORD = (() => {
+  const r = repairWord(makeFakeEdition({ date: '2026-11-15', slot: '12', seed: 'topic-panel' }).topics[0], {
     outlets: FAKE_OUTLETS,
   })
-  if (r.kind !== 'ok') throw new Error('作り物の話題を写しにできません')
-  return r.value as ShownTopic
+  if (r.kind !== 'ok') throw new Error('作り物の言葉を写しにできません')
+  return r.value as ShownWord
 })()
 
-/** 列（一覧・前から inert の物・差し込み口）と、開いた所のボタン */
+/** 置き場（重ねて隠れる一覧・前から inert の物・差し込み口）と、開いた所のボタン */
 function setUp() {
   const column = document.createElement('div')
   column.innerHTML =
@@ -61,15 +62,15 @@ function Harness({
     <>
       <TopicPanel
         slot={slot}
-        title="11/15（日）12:00版・国内・テクノロジー"
-        actions={<ClipButton topic={TOPIC} corrections={[]} />}
+        title="11/15（日）12:00版・きょうの話題"
+        actions={<ClipButton topic={WORD} corrections={[]} />}
         onClose={() => {
           onClose()
           setOpen(false)
         }}
         onEscape={onEscape}
       >
-        <h3 className="topic-title" tabIndex={-1}>
+        <h3 className="word-title" tabIndex={-1}>
           見出し
         </h3>
       </TopicPanel>
@@ -83,7 +84,7 @@ function Harness({
 }
 
 describe('出し方（設計: 段階2の 1.4）', () => {
-  it('差し込み口の中に出し、重ねた列の一覧だけを inert にする。閉じると戻し、前から inert の物はそのまま', () => {
+  it('差し込み口の中に出し、差し込み口の兄弟（重ねて隠れる物）だけを inert にする。閉じると戻し、前から inert の物はそのまま', () => {
     const { slot, list, oldInert, opener } = setUp()
     const onClose = vi.fn()
     render(<Harness slot={slot} onClose={onClose} />)
@@ -93,11 +94,14 @@ describe('出し方（設計: 段階2の 1.4）', () => {
     expect(list.inert).toBe(true)
     expect(oldInert.inert).toBe(true)
     expect(document.activeElement?.textContent).toBe('見出し')
+    // 頭の行の題は h2（シートの Modal の題と同じ段。中の詳細の見出しは h3）
+    expect(within(panel).getByRole('heading', { level: 2 }).textContent).toBe('11/15（日）12:00版・きょうの話題')
+    expect(within(panel).getByRole('heading', { level: 2 }).className).toBe('topic-panel-title')
     // ［クリップ］は頭の行の［×］の左
     const head = panel.querySelector('.topic-panel-head') as HTMLElement
     const buttons = within(head).getAllByRole('button')
-    expect(buttons.map((b) => b.getAttribute('data-testid'))).toEqual(['topic-clip', 'topic-close'])
-    fireEvent.click(within(head).getByTestId('topic-close'))
+    expect(buttons.map((b) => b.getAttribute('data-testid'))).toEqual(['topic-clip', 'word-close'])
+    fireEvent.click(within(head).getByTestId('word-close'))
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(slot.querySelector('.topic-panel')).toBeNull()
     expect(list.inert).toBe(false)
@@ -179,7 +183,7 @@ describe('Esc（設計: 段階2の 2.）', () => {
 })
 
 describe('部品の外の物（設計: 段階2の 1.4）', () => {
-  it('差し込み口の兄弟でない物（ほかの列）は inert にしない', () => {
+  it('差し込み口の兄弟でない物（言葉の版のトップの一覧など）は inert にしない', () => {
     const { slot } = setUp()
     const other = document.createElement('div')
     document.body.appendChild(other)

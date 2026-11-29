@@ -1,5 +1,6 @@
-// 話題の詳細の開け閉めと履歴（docs/SPEC.md の 9.・14.5。設計: 段階2の 2.）: 開くと同じ行き先を state.sheet 付きで積み、閉じると1つ戻る。
-// もう開いている時は置き換え（履歴を増やさない。side を渡さなければ列のまま）。同じ所で2回閉じても2つ戻らない。読み込み直した後の
+// 言葉の詳細の開け閉めと履歴（docs/SPEC.md の 9.・14.5。設計: 段階2の 2.）: 開くと同じ行き先を state.sheet 付きで積み、閉じると1つ戻る。
+// もう開いている時は置き換え（履歴を増やさない。side を渡さなければ開いていた側のまま）。L のパネルの側は 'right' の1つ（作り直しの設計の
+// 3.1。段階2の列の 'jp'・'world' は知らない側として null に読む）。同じ所で2回閉じても2つ戻らない。読み込み直した後の
 // state.sheet は残して読め（TopicHost が開き直す）、戻る物が無ければ印を外して置き換える。差し込み口は出ている間だけ usePanelSlots に入る
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { createElement, type JSX } from 'react'
@@ -21,7 +22,7 @@ import {
 afterEach(() => {
   cleanup()
   resetSheetsForTests()
-  usePanelSlots.setState({ jp: null, world: null })
+  usePanelSlots.setState({ right: null })
 })
 
 /** 最後に描いた時の useTopicSheet の返り値 */
@@ -50,12 +51,12 @@ describe('開く・閉じる（履歴）', () => {
   it('開くと同じ行き先を state.sheet 付きで積み、閉じると1つ戻る（URL に話題の id を出さない）', async () => {
     const router = renderAt(['/e/2026-11-14-20'])
     expect(api().current).toBeNull()
-    await act(async () => api().openTopic('topic-a', { side: 'world' }))
+    await act(async () => api().openTopic('topic-a', { side: 'right' }))
     expect(router.state.historyAction).toBe('PUSH')
     expect(router.state.location.pathname).toBe('/e/2026-11-14-20')
-    expect(sheetOf(router.state.location.state)).toEqual({ kind: 'topic', id: 'topic-a', side: 'world' })
+    expect(sheetOf(router.state.location.state)).toEqual({ kind: 'topic', id: 'topic-a', side: 'right' })
     expect(openedOnThisPage(router.state.location.state)).toBe(true)
-    expect(api().current).toEqual({ kind: 'topic', id: 'topic-a', side: 'world' })
+    expect(api().current).toEqual({ kind: 'topic', id: 'topic-a', side: 'right' })
 
     await act(async () => api().closeTopic())
     expect(router.state.historyAction).toBe('POP')
@@ -72,10 +73,10 @@ describe('開く・閉じる（履歴）', () => {
 
   it('もう開いている時は置き換え（履歴を増やさない）。side を渡さなければ、開いていた列のまま', async () => {
     const router = renderAt(['/'])
-    await act(async () => api().openTopic('topic-a', { side: 'jp' }))
+    await act(async () => api().openTopic('topic-a', { side: 'right' }))
     await act(async () => api().openTopic('topic-b'))
     expect(router.state.historyAction).toBe('REPLACE')
-    expect(api().current).toEqual({ kind: 'topic', id: 'topic-b', side: 'jp' })
+    expect(api().current).toEqual({ kind: 'topic', id: 'topic-b', side: 'right' })
     // side を渡せば、その列にする（null も渡せる）
     await act(async () => api().openTopic('topic-c', { side: null }))
     expect(api().current).toEqual({ kind: 'topic', id: 'topic-c', side: null })
@@ -95,12 +96,12 @@ describe('開く・閉じる（履歴）', () => {
   it('開く・閉じるは描き直しても同じ物。current は中身が同じなら同じ物', async () => {
     renderAt(['/'])
     const first = api()
-    await act(async () => api().openTopic('topic-a', { side: 'world' }))
+    await act(async () => api().openTopic('topic-a', { side: 'right' }))
     const opened = api()
     expect(opened.openTopic).toBe(first.openTopic)
     expect(opened.closeTopic).toBe(first.closeTopic)
     // 同じ話題・同じ列で置き換えても、current は同じ物
-    await act(async () => api().openTopic('topic-a', { side: 'world' }))
+    await act(async () => api().openTopic('topic-a', { side: 'right' }))
     expect(api().current).toBe(opened.current)
   })
 })
@@ -155,9 +156,9 @@ describe('ブラウザの履歴（createHashRouter。戻るのは少し後に届
 
 describe('読み込み直した後', () => {
   it('前のページで開いた state.sheet も読め（TopicHost が開き直す）、戻る物が無ければ印を外して置き換える', async () => {
-    const old = { sheet: { kind: 'topic', id: 'topic-a', side: 'jp' }, sheetPage: 'p-before-reload', other: 1 }
+    const old = { sheet: { kind: 'topic', id: 'topic-a', side: 'right' }, sheetPage: 'p-before-reload', other: 1 }
     const router = renderAt([{ pathname: '/', state: old }])
-    expect(api().current).toEqual({ kind: 'topic', id: 'topic-a', side: 'jp' })
+    expect(api().current).toEqual({ kind: 'topic', id: 'topic-a', side: 'right' })
     expect(openedOnThisPage(router.state.location.state)).toBe(false)
     await act(async () => api().closeTopic())
     expect(router.state.historyAction).toBe('REPLACE')
@@ -166,15 +167,18 @@ describe('読み込み直した後', () => {
     expect(router.state.location.state).toEqual({ other: 1 })
   })
 
-  it('形の違う state.sheet は開いていない物にする（知らない列は null）', () => {
+  it('形の違う state.sheet は開いていない物にする（知らない側・段階2の列は null）', () => {
     expect(sheetOf(null)).toBeNull()
     expect(sheetOf({ sheet: { kind: 'detail', id: 'a' } })).toBeNull()
     expect(sheetOf({ sheet: { kind: 'topic', id: '' } })).toBeNull()
     expect(sheetOf({ sheet: { kind: 'topic', id: 'a', side: 'left' } })).toEqual({ kind: 'topic', id: 'a', side: null })
+    expect(sheetOf({ sheet: { kind: 'topic', id: 'a', side: 'world' } })).toEqual({ kind: 'topic', id: 'a', side: null })
+    expect(sheetOf({ sheet: { kind: 'topic', id: 'a', side: 'jp' } })).toEqual({ kind: 'topic', id: 'a', side: null })
+    expect(sheetOf({ sheet: { kind: 'topic', id: 'a', side: 'right' } })).toEqual({ kind: 'topic', id: 'a', side: 'right' })
   })
 
   it('sheetState は navigate の state にそのまま渡せる形（このページの印つき）', () => {
-    expect(sheetState('topic-a', 'world')).toEqual({ sheet: { kind: 'topic', id: 'topic-a', side: 'world' }, sheetPage: PAGE_ID })
+    expect(sheetState('topic-a', 'right')).toEqual({ sheet: { kind: 'topic', id: 'topic-a', side: 'right' }, sheetPage: PAGE_ID })
     expect(openedOnThisPage(sheetState('topic-a', null))).toBe(true)
   })
 })
@@ -188,29 +192,23 @@ describe('差し込み口（PanelSlot・usePanelSlots）', () => {
     )
   }
 
-  it('出ている間だけ usePanelSlots に入り、外すと消える。testid panel-slot・data-side', () => {
-    const { rerender, container } = render(createElement(Slots, { sides: ['jp', 'world'] }))
-    const jp = usePanelSlots.getState().jp
-    const world = usePanelSlots.getState().world
-    expect(jp?.getAttribute('data-testid')).toBe('panel-slot')
-    expect(jp?.getAttribute('data-side')).toBe('jp')
-    expect(world?.getAttribute('data-side')).toBe('world')
-    expect(jp?.classList.contains('panel-slot')).toBe(true)
-    expect(container.contains(jp ?? null)).toBe(true)
-
-    rerender(createElement(Slots, { sides: ['world'] }))
-    expect(usePanelSlots.getState().jp).toBeNull()
-    expect(usePanelSlots.getState().world).toBe(world)
+  it('出ている間だけ usePanelSlots に入り、外すと消える。testid panel-slot・data-side="right"', () => {
+    const { rerender, container } = render(createElement(Slots, { sides: ['right'] }))
+    const right = usePanelSlots.getState().right
+    expect(right?.getAttribute('data-testid')).toBe('panel-slot')
+    expect(right?.getAttribute('data-side')).toBe('right')
+    expect(right?.classList.contains('panel-slot')).toBe(true)
+    expect(container.contains(right ?? null)).toBe(true)
 
     rerender(createElement(Slots, { sides: [] }))
-    expect(usePanelSlots.getState()).toEqual({ jp: null, world: null })
+    expect(usePanelSlots.getState()).toEqual({ right: null })
   })
 
-  it('同じ列の差し込み口が置き替わった時は、新しい方を残す', () => {
-    const { rerender } = render(createElement('div', null, createElement(PanelSlot, { key: 'a', side: 'jp' })))
-    const before = usePanelSlots.getState().jp
-    rerender(createElement('div', null, createElement(PanelSlot, { key: 'b', side: 'jp' })))
-    const after = usePanelSlots.getState().jp
+  it('同じ側の差し込み口が置き替わった時は、新しい方を残す', () => {
+    const { rerender } = render(createElement('div', null, createElement(PanelSlot, { key: 'a', side: 'right' })))
+    const before = usePanelSlots.getState().right
+    rerender(createElement('div', null, createElement(PanelSlot, { key: 'b', side: 'right' })))
+    const after = usePanelSlots.getState().right
     expect(after).not.toBeNull()
     expect(after).not.toBe(before)
     expect(after?.isConnected).toBe(true)

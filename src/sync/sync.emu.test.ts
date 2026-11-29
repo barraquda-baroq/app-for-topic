@@ -5,14 +5,15 @@
 // waitFor）を写し、TS の形に直した:
 // - 読んだ文書の数を端末ごとに数える（購読でサーバーから届いた文書・getDocsFromServer・getDoc(FromServer)・トランザクションの get）。
 //   7.9 の見積もりと照らすため。問い合わせの形（置き場・where）も覚えて、「知ってる」を読んだ回数を数え、置き場ごとに購読を止められる
-// - 偽のコネクタ: アプリから作れないコネクタの記録（版・話題・訂正・辞書の束・作れなかった印）を、管理者の権限で、コネクタと同じ外側の文書
+// - 偽のコネクタ: アプリから作れないコネクタの記録（版・言葉・訂正・辞書の束・作れなかった印）を、管理者の権限で、コネクタと同じ外側の文書
 //   （codec の encodeRecord。device: 'claude-connector'）で書く。作り物の1か月分（src/test/fixtures/fakeEditions.ts）は、作った時刻を
 //   updated にして過去に置く（32日より前の物も混ぜる）
 // - 端末の時計は、エンジンの now で端末ごとにずらす（時計の進んだ端末・0時をまたいだ端末・31日開かなかった端末）。エミュレーターの時計
 //   （request.time・serverTimestamp）は、この機械の時計のまま
 // - どのテストも本番のルールで、持ち主の記録（config/owner）を管理者の権限で作ってから動かす（ownerLock: true。アプリと同じ）
 // - DS の場面のうち TS に無い物（分けた文書・ゴミ箱・復元・月の束・受け取り箱・競合の控え・85日の受け取り直し）は写していない（16.5）
-// 記録はすべて作り物（「〇〇市」・https://example.com/…。公開のリポジトリ。docs/SPEC.md の 3.）
+// 記録はすべて作り物（1つの版は言葉5つ。「〇〇税」・https://example.com/…。公開のリポジトリ。docs/SPEC.md の 3.）。表の名前は topics の
+// まま（言葉の版でも、ルール・表の名前・id の形は替えない。作り直しの設計の 2.12）
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app'
 import { GoogleAuthProvider, connectAuthEmulator, getAuth, signInWithCredential } from 'firebase/auth'
 import {
@@ -44,8 +45,9 @@ import {
 } from '../domain/jst'
 import { pressKnownTerm, unpressKnownTerm, type KnownTermPress } from '../domain/known'
 import { RECORD_LIMITS } from '../domain/limits'
-import { repairCorrection, repairEdition } from '../domain/repair'
-import type { CorrectionRecord, KnownTerm, Place, ReadMark, Slot, Topic } from '../domain/types'
+import { repairCorrection, repairEdition, repairWord } from '../domain/repair'
+import type { CorrectionRecord, KnownTerm, Place, ReadMark, Slot, WordItem } from '../domain/types'
+import { initStore, loadEditionView, resetStoreForTests, setTopicOutlets } from '../store/appStore'
 import {
   adminCreateOwner,
   adminDocIds,
@@ -58,9 +60,9 @@ import {
   useRules,
   type AdminRecordDoc,
 } from '../test/emulatorAdmin'
+import { FAKE_OUTLETS } from '../test/fixtures/fakeOutlets'
 import {
   FAKE_MODEL,
-  RULING_JP_KEY,
   fakeRecordsOf,
   makeFakeEdition,
   makeFakeMonth,
@@ -391,7 +393,7 @@ async function makeDevice(name: string, sub: string, opts: DeviceOptions = {}): 
       await put('knownTerms', rec)
       return rec
     },
-    // 話題を読んだ（topicId が null なら版の一覧を見ただけ）。topicIds は重なり無し・30件まで（src/test/fakeCloud.ts の markRead と同じ）
+    // 言葉を読んだ（topicId が null なら版の一覧を見ただけ）。topicIds は重なり無し・30件まで（src/test/fakeCloud.ts の markRead と同じ）
     async markRead(editionId, topicId, o = {}) {
       const prev = (await p.loadUserRecords()).reads[editionId] as ReadMark | undefined
       const at = device.now()
@@ -473,7 +475,7 @@ async function settle(...ds: Device[]): Promise<void> {
 }
 
 /**
- * 版を出すか（画面のストアと同じく、端末から版と order の話題と訂正を読み、src/domain/editionShow.ts で決める。端末の時計。
+ * 版を出すか（画面のストアと同じく、端末から版と order の言葉と訂正を読み、src/domain/editionShow.ts で決める。端末の時計。
  * src/test/fakeCloud.ts の shownEdition と同じ）
  */
 async function shown(d: Device, editionId: string, gone: ReadonlySet<string> = new Set()) {
@@ -547,7 +549,7 @@ function readMarkAt(editionId: string, topicIds: string[], at: number): ReadMark
 }
 
 /** 作り物の訂正（コネクタが足す形。docs/SPEC.md の 7.1 の「訂正」） */
-function correctionFor(topic: Topic, text: string, createdAt: number): CorrectionRecord {
+function correctionFor(topic: WordItem, text: string, createdAt: number): CorrectionRecord {
   return {
     id: correctionIdOf({ topicId: topic.id, text }),
     v: 1,
@@ -562,7 +564,7 @@ function correctionFor(topic: Topic, text: string, createdAt: number): Correctio
   }
 }
 
-/** 何日分かの版から、日付が keep に当たる版（と、その話題・辞書の束・訂正・作れなかった印）だけを、コネクタが足す順に */
+/** 何日分かの版から、日付が keep に当たる版（と、その言葉・辞書の束・訂正・作れなかった印）だけを、コネクタが足す順に */
 function pick(month: FakeMonth, keep: (date: string) => boolean): FakeRecord[] {
   const eds = month.editions.filter((e) => keep(e.edition.date))
   const topicIds = new Set(eds.flatMap((e) => e.edition.order))
@@ -590,7 +592,7 @@ async function expectNoTombstones(d: Device): Promise<void> {
 
 const adminHas = (uid: string, place: Place, docId: string) => adminExists(`users/${uid}/${place}/${encodeURIComponent(docId)}`)
 
-const press = { termId: termIdOf(RULING_JP_KEY), term: '与党' }
+const press = { termId: termIdOf('〇〇税'), term: '〇〇税' }
 const pressLaw = { termId: termIdOf('〇〇法'), term: '〇〇法', asOf: null }
 
 // ---------- 用意と片付け ----------
@@ -640,7 +642,7 @@ describe('版を受け取る（エミュレーター・本番のルール。docs
       expect(s.topics.map((t) => t.id)).toEqual(fake.edition.order)
       // 辞書の束は購読の表に無いので届かない（端末にも入らない。7. の要点の 7）
       expect(d.received('records').some((r) => r.docId.startsWith('termPacks:'))).toBe(false)
-      // 届いたのは版1・話題20（7.9 の「Claude の記録 42 × 3台」の1台・1版の分）
+      // 届いたのは版1・言葉5（7.9 の見積もりの1台・1版の分）
       expect(d.reads() - before[d.name as 'pc' | 'phone']).toBeLessThanOrEqual(1 + fake.topics.length + 2)
       expect(await d.p.outboxCount()).toBe(0)
     }
@@ -648,8 +650,8 @@ describe('版を受け取る（エミュレーター・本番のルール。docs
     const raw = (await pc.p.getTopics([fake.topics[0].id]))[0]
     expect(raw).toEqual(fake.topics[0])
 
-    // 訂正（話題の id で始まる）と、次の枠の作れなかった印も届く
-    const fix = correctionFor(fake.topics[3], '〇〇市の発表の日付は 11月13日ではなく 11月14日でした', Date.now())
+    // 訂正（言葉の id で始まる）と、次の枠の作れなかった印も届く
+    const fix = correctionFor(fake.topics[3], '〇〇省の発表の日付は 11月13日ではなく 11月14日でした', Date.now())
     const failed = makeFakeMonth({ until: jstDateOf(Date.now()), days: 3, seed: 'emu-fail' }).editionFails[0]
     await connectorAddsNow(uid, [
       { table: 'corrections', record: fix },
@@ -670,16 +672,16 @@ describe('版を受け取る（エミュレーター・本番のルール。docs
     )
   })
 
-  it('最初の受け取りが終わっても欠けている話題は直接読む（32日の窓より前に書かれた話題）。クラウドにも無ければ、そろっている話題だけで出す', async () => {
+  it('最初の受け取りが終わっても欠けている言葉は直接読む（32日の窓より前に書かれた言葉）。クラウドにも無ければ、そろっている言葉だけで出す', async () => {
     const { sub, uid } = await ownerAccount()
     const today = jstDateOf(Date.now())
     const late = makeFakeEdition({ date: today, slot: '12', seed: 'emu-old-updated' })
     const broken = makeFakeEdition({ date: today, slot: '20', seed: 'emu-connector-bug' })
     const recs = fakeRecordsOf(late)
-    // 1本は32日の窓より前に書かれていて、購読では届かない（直接読めば届く）
-    const stale = late.topics[19].id
+    // 1つは32日の窓より前に書かれていて、購読では届かない（直接読めば届く）
+    const stale = late.topics[4].id
     await connectorAdds(uid, recs, (r) => (r.record.id === stale ? Date.now() - 40 * DAY : Date.now() - HOUR))
-    // コネクタの不具合: 1本がクラウドに無い
+    // コネクタの不具合: 1つがクラウドに無い
     await connectorAdds(
       uid,
       fakeRecordsOf(broken).filter((r) => r.record.id !== broken.topics[0].id),
@@ -698,12 +700,59 @@ describe('版を受け取る（エミュレーター・本番のルール。docs
     expect((await shown(a, late.edition.id)).kind).toBe('ready')
     const s = await shown(a, broken.edition.id, new Set(got.missing))
     expect(s).toMatchObject({ kind: 'ready', missing: [broken.topics[0].id] })
-    expect(s.kind === 'ready' && s.topics).toHaveLength(19)
+    expect(s.kind === 'ready' && s.topics).toHaveLength(4)
+  })
+
+  it('段階2までの話題（v: 1）が混ざった版も出す: 端末には受け取ったまま入り、アプリは直せない言葉を落として、ほかの4語で出す', async () => {
+    const { sub, uid } = await ownerAccount()
+    const fake = makeFakeEdition({ date: jstDateOf(Date.now()), slot: '12', seed: 'emu-stage2-topic' })
+    const old = fake.topics[1]
+    // 段階2の話題の形（v: 1。見出しの語 word が無く、headline・summary・threadId を持つ。本番には無い）
+    const stage2 = {
+      id: old.id,
+      v: 1,
+      createdAt: old.createdAt,
+      by: 'connector',
+      ai: 'claude',
+      model: FAKE_MODEL,
+      runId: old.runId,
+      editionId: old.editionId,
+      rank: 2,
+      headline: '〇〇市の新しい橋が開通',
+      summary: '作り物の段階2の話題です。',
+      threadId: old.id,
+    }
+    const recs = fakeRecordsOf(fake).map((r) =>
+      r.table === 'topics' && r.record.id === old.id ? ({ table: 'topics', record: stage2 } as unknown as FakeRecord) : r,
+    )
+    await connectorAddsNow(uid, recs)
+    const a = await makeDevice('pc', sub)
+    await a.online()
+    await downloaded(a)
+    const raw = await waitFor(async () => {
+      const x = await shown(a, fake.edition.id)
+      return x.kind === 'ready' ? x : null
+    }, '版の言葉がそろう')
+    expect(raw.topics.map((t) => t.id)).toEqual(fake.edition.order)
+    expect((await a.p.getTopics([old.id]))[0]).toEqual(stage2)
+    expect(repairWord(stage2, { outlets: FAKE_OUTLETS })).toEqual({ kind: 'broken' })
+    // 画面のストアで開く（同じ端末の保存先）: 版は出て、段階2の話題だけを落とす
+    try {
+      await initStore(a.p)
+      setTopicOutlets(FAKE_OUTLETS)
+      const view = await loadEditionView(fake.edition.id)
+      expect(view.kind).toBe('ready')
+      if (view.kind !== 'ready') return
+      expect(view.words.map((w) => w.id)).toEqual(fake.edition.order.filter((id) => id !== old.id))
+      expect(view.newerWords).toEqual([])
+    } finally {
+      resetStoreForTests()
+    }
   })
 })
 
 describe('既読・知ってるを送る・受け取る（エミュレーター・本番のルール。docs/SPEC.md の 7.8）', () => {
-  it('PC で1本目、スマホで2本目を読み、スマホは版の一覧も見た → 両方の端末で両方とも既読・見た。既読は private だけにある', async () => {
+  it('PC で1語目、スマホで2語目を読み、スマホは版の一覧も見た → 両方の端末で両方とも既読・見た。既読は private だけにある', async () => {
     const { sub, uid } = await ownerAccount()
     const fake = makeFakeEdition({ date: jstDateOf(Date.now()), slot: '12', seed: 'emu-two-devices' })
     await connectorAdds(uid, fakeRecordsOf(fake), () => Date.now() - HOUR)
@@ -743,7 +792,7 @@ describe('既読・知ってるを送る・受け取る（エミュレーター�
     await pc.online()
     await settle(pc, phone)
     for (const d of [phone, pc])
-      expect((await d.userRecords()).knownTerms[press.termId]).toMatchObject({ on: false, term: '与党', asOf: '2026-12' })
+      expect((await d.userRecords()).knownTerms[press.termId]).toMatchObject({ on: false, term: '〇〇税', asOf: '2026-12' })
   })
 
   // 書き込みは届いたが返事が無く、ほかの端末がその書き込みの上で「知ってる」を外した。送る書き込みの印でその書き込みが届いていたと
@@ -764,7 +813,7 @@ describe('既読・知ってるを送る・受け取る（エミュレーター�
       a.offline()
       await b.unknow(press.termId)
       await settle(b)
-      // A は閉じている間に、新しい説明の話題でもう一度押した（送信待ちが残る）
+      // A は閉じている間に、新しい説明の言葉でもう一度押した（送信待ちが残る）
       await a.know({ ...press, asOf: '2026-12' })
       net.deaf.delete(a.fs)
       if (when === '送れない間に受け取る時') {
@@ -835,7 +884,7 @@ describe('既読・知ってるを送る・受け取る（エミュレーター�
 })
 
 describe('初めての受け取り（エミュレーター・本番のルール。docs/SPEC.md の 7.8・7.9）', () => {
-  it('「知ってる」は全部、版・話題・既読は端末の時計 − 32日より後に書かれた物だけを読む。32日より前の物は0件で、受け取った数は見積もり（7.9）の範囲', async () => {
+  it('「知ってる」は全部、版・言葉・既読は端末の時計 − 32日より後に書かれた物だけを読む。32日より前の物は0件で、受け取った数は見積もり（7.9）の範囲', async () => {
     await awayFromJstMidnight()
     const { sub, uid } = await ownerAccount()
     const { until, untilSlot } = pastSlot()
@@ -891,7 +940,7 @@ describe('初めての受け取り（エミュレーター・本番のルール�
     expect((await a.p.listEditions()).map((e) => e.id)).toEqual(
       month.editions.filter((e) => e.edition.date >= firstKeptDate).map((e) => e.edition.id),
     )
-    // 受け取った数（7.9 の「新しい端末の初めての受け取り」）: 持ち主 1・「知ってる」全部 2・32日分の版・話題・訂正・作れなかった印と、
+    // 受け取った数（7.9 の「新しい端末の初めての受け取り」）: 持ち主 1・「知ってる」全部 2・32日分の版・言葉・訂正・作れなかった印と、
     // その間に押された「知ってる」・既読（購読で届く）。多い方は、データの形の版の見張り 1・上げるトランザクション 1 と、2. を終えた後に
     // 位置から購読し直した分（位置と同じ時刻の文書だけ）の余裕 10
     const inWindow = (since: number) =>
@@ -903,10 +952,10 @@ describe('初めての受け取り（エミュレーター・本番のルール�
     expect(a.reads()).toBeGreaterThanOrEqual(least)
     expect(a.reads()).toBeLessThanOrEqual(most)
     expect(a.reads()).toBeLessThanOrEqual(5_500)
-    // 32日分の版 64・話題 1,280 を超えない（7.9）
+    // 32日分の版 64・言葉 320（1つの版は5語）を超えない（7.9）
     const unique = (prefix: string) => new Set(got.filter((r) => r.docId.startsWith(prefix)).map((r) => r.docId)).size
     expect(unique('editions:')).toBeLessThanOrEqual(64)
-    expect(unique('topics:')).toBeLessThanOrEqual(1_280)
+    expect(unique('topics:')).toBeLessThanOrEqual(64 * 5)
     // 位置は購読を始めた位置より後へ進み、firstSync は消え、caughtUpAt を書いた
     expect(await a.p.getMeta('firstSync')).toBeNull()
     const caughtUpAt = await a.p.getMeta<number>('caughtUpAt')
@@ -981,7 +1030,7 @@ describe('初めての受け取り（エミュレーター・本番のルール�
 
 describe('30日で消す（エミュレーター・本番のルール。docs/SPEC.md の 7.8 の「30日で消す」「端末の中で消す」）', () => {
   /**
-   * 30日の境の前後の日（境の外の3日・内の4日）と、いちばん新しい版を置く。境の外と内の1本ずつに訂正を足し、境の外と内の版に既読を置く
+   * 30日の境の前後の日（境の外の3日・内の4日）と、いちばん新しい版を置く。境の外と内の1つずつに訂正を足し、境の外と内の版に既読を置く
    * （ほかの端末が付けた物）
    */
   async function seedAroundBoundary(uid: string) {
@@ -1026,7 +1075,7 @@ describe('30日で消す（エミュレーター・本番のルール。docs/SPE
     )
   }
 
-  it('1台目が版・話題・訂正・作れなかった印・既読の30日の外を消し、2台目は0件。訂正は話題と同じ日に消え（クラウドも端末の中も）、辞書の束・知ってるは残る。削除の印は書かない', async () => {
+  it('1台目が版・言葉・訂正・作れなかった印・既読の30日の外を消し、2台目は0件。訂正は言葉と同じ日に消え（クラウドも端末の中も）、辞書の束・知ってるは残る。削除の印は書かない', async () => {
     await awayFromJstMidnight()
     const { sub, uid } = await ownerAccount()
     const s = await seedAroundBoundary(uid)
@@ -1061,7 +1110,7 @@ describe('30日で消す（エミュレーター・本番のルール。docs/SPE
       ...(await adminDocIds(uid, 'private')).map((x) => `private/${x}`),
     ])
     for (const x of s.docIds) expect(left.has(`${x.place}/${x.docId}`), x.docId).toBe(!isExpiredDocId(x.docId, now))
-    // 訂正は話題と同じ日に消える（境の外の話題の訂正は消え、境の内の話題の訂正は話題と一緒に残る）
+    // 訂正は言葉と同じ日に消える（境の外の言葉の訂正は消え、境の内の言葉の訂正は言葉と一緒に残る）
     expect(left.has(`records/corrections:${s.expiredFix.id}`)).toBe(false)
     expect(left.has(`records/topics:${s.expiredFix.topicId}`)).toBe(false)
     expect(left.has(`records/corrections:${s.keptFix.id}`)).toBe(true)
@@ -1076,8 +1125,8 @@ describe('30日で消す（エミュレーター・本番のルール。docs/SPE
     expect(await a.engine!.maintain()).toMatchObject({ skipped: 'done-today', total: 0 })
     expect(await a.p.getMeta('lastMaintainDay')).toBe(jstDateOf(Date.now()))
 
-    // 端末の中: 日付が変わると（端末の時計を1日進める）、境の内だった版の話題と、その訂正が同じ日に消える。送信待ちは積まない
-    expect(await a.p.topicsOfEdition(s.keptEd.edition.id)).toHaveLength(20)
+    // 端末の中: 日付が変わると（端末の時計を1日進める）、境の内だった版の言葉と、その訂正が同じ日に消える。送信待ちは積まない
+    expect(await a.p.topicsOfEdition(s.keptEd.edition.id)).toHaveLength(5)
     expect((await a.userRecords()).reads[s.keptEd.edition.id]).toBeDefined()
     a.clock.offset = DAY
     await a.engine!.expireLocal(true)
@@ -1158,7 +1207,7 @@ describe('30日で消す（エミュレーター・本番のルール。docs/SPE
     await settle(a)
     expect(await adminHas(uid, 'private', `reads:${id}`)).toBe(true)
     await a.close()
-    // A は閉じている間に、もう1本読んだ（送信待ちが残る）
+    // A は閉じている間に、もう1つ読んだ（送信待ちが残る）
     const p = createPersistence(dbName)
     const prev = await p.loadUserRecords()
     const r = prev.reads[id] as ReadMark

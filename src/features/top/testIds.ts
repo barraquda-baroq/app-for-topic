@@ -1,29 +1,32 @@
-// 段階2の画面の data-testid（トップ・詳細・版の一覧・追いつき・ヘッダー・設定）。見本（e2e/samples）・E2E・部品のテストが同じ名前で
-// 探すので、1か所に置く（DS の src/features/calendar/common/testIds.ts と同じ考え。開発。設計: 段階2）。
-// data-* の印（data-topic-id・data-kind など）は探すためだけの物で、CSS では選ばない（見た目はクラスで分ける。src/styles.test.ts の
+// 画面の data-testid（トップ・詳細・版の一覧・追いつき・ヘッダー・設定）。見本（e2e/samples）・E2E・部品のテストが同じ名前で探すので、
+// 1か所に置く（DS の src/features/calendar/common/testIds.ts と同じ考え。開発。設計: 段階2）。
+// data-* の印（data-word-id・data-kind など）は探すためだけの物で、CSS では選ばない（見た目はクラスで分ける。src/styles.test.ts の
 // [data-kind の禁止と src/screensCss.test.ts）。段階0・1からある top-page・top-empty・top-waiting はそのまま使う
 // （e2e/frame.spec.ts・e2e/smoke.spec.ts・e2e/owner-gate.sync.spec.ts）。
-// 部品の中だけで名前を書いていた topic-close・sync-popup-detail・known-terms-empty も、E2E が探すので一覧に足した（段階2の通しの確かめ）
+// 言葉の版（作り直しの設計の 3.2・3.3。W3a）で、トップの区切りとカード・詳細の testid を言葉の名前に替えた（top-section → word-section、
+// top-card → word-card、topic-detail → word-detail、topic-close → word-close、topic-correction → word-correction）。切り替えの列
+// （top-switcher・top-switcher-tab）は無くした。詳細の欄・出どころ4つ・また話題に の testid を足した。［クリップ］・言葉の箱・本文の中の印・
+// ［知ってる］（topic-clip・term-note・term-mark・term-known）は、受け持ちの塊（W3b・W3c）が作り替えるまで今の名前のまま
 
 export const testIds = {
   // ----- トップ（src/features/top。段階0・1からある物） -----
   topPage: 'top-page',
   /** 版が1つも無い時（「まだ版はありません」） */
   topEmpty: 'top-empty',
-  /** 出せる版が無く、話題がそろうのを待っている時（「版を受け取っています…」） */
+  /** 出せる版が無く、言葉がそろうのを待っている時（「版を受け取っています…」） */
   topWaiting: 'top-waiting',
 
-  // ----- トップ（段階2） -----
-  /** 出している版の一覧の外枠（data-edition-id・data-layout="stack|wide"） */
+  // ----- トップ（言葉の版） -----
+  /** 出している版の一覧の外枠（data-edition-id） */
   topEdition: 'top-edition',
-  /** S・M の上に固定の切り替えの列 */
-  topSwitcher: 'top-switcher',
-  /** 切り替えの列の1つ（data-section） */
-  topSwitcherTab: 'top-switcher-tab',
-  /** 区切り（data-section="all|politics|…|jp|world|other"） */
-  topSection: 'top-section',
-  /** 一覧のカード（data-topic-id・data-read・data-major・data-correction） */
-  topCard: 'top-card',
+  /** 言葉の種類の区切り（data-kind="trend|staple|other"。other は知らない種類と新しい形の記録の言葉） */
+  wordSection: 'word-section',
+  /** 一覧のカード（data-word-id・data-kind・data-read・data-correction） */
+  wordCard: 'word-card',
+  /** また話題に の区切り */
+  againList: 'again-list',
+  /** また話題に の1行（data-term-id・data-word-id は前の言葉を出せる時だけ） */
+  againRow: 'again-row',
   /** 「既読 n件」の畳む所 */
   topReadFold: 'top-read-fold',
   /** トップの状態の1行（data-kind="waiting|newer|failed|not-arrived|past"） */
@@ -34,18 +37,48 @@ export const testIds = {
   choiceNote: 'choice-note',
   /** ヘッダーの版の表示 */
   editionLabel: 'edition-label',
-  /** L の列の、詳細のパネルの差し込み口（data-side） */
+  /** L の詳細のパネルの差し込み口（data-side="right"） */
   panelSlot: 'panel-slot',
 
   // ----- 詳細（src/features/topic） -----
-  /** 詳細の中身（data-topic-id・data-mode="sheet|panel"） */
-  topicDetail: 'topic-detail',
+  /** 詳細の中身（data-word-id・data-mode="sheet|panel"） */
+  wordDetail: 'word-detail',
   /** L のパネルの頭の行の［×］（シート・真ん中の小さな画面の［×］は Modal の modal-close） */
-  topicClose: 'topic-close',
-  topicCorrection: 'topic-correction',
-  /** 本文の中の用語の印（data-term-id） */
+  wordClose: 'word-close',
+  wordCorrection: 'word-correction',
+  /** 見出しの下の「前にも取り上げました（M/D）」 */
+  wordPrev: 'word-prev',
+  /** 見出しの横の説明の時点（「2026年11月時点」。asOf がある言葉だけ。D26） */
+  wordAsOf: 'word-asof',
+  /** どういうもの？・なぜ大事？・いま世界では・AI の見方・つながる言葉・出どころの区切り（data-field="what|why|now|view|related|origins"） */
+  wordField: 'word-field',
+  /** 欄の印（どういうもの？・なぜ大事？の見出しの横。data-by は記録の basis の by） */
+  wordBasis: 'word-basis',
+  /** いま世界では の文1つ（data-t="checked|ai|point"） */
+  wordNowPart: 'word-now-part',
+  /** 出典の番号（［1］。data-ref は sources の添え字） */
+  wordRef: 'word-ref',
+  /** 利害の断りの文（data-interest="maker|ai"） */
+  wordInterest: 'word-interest',
+  /** AI の見方の立場1つ */
+  wordStance: 'word-stance',
+  /** AI の見方の結びの文（枠の中の終わり） */
+  wordViewClosing: 'word-view-closing',
+  /** つながる言葉の1行（data-term-id） */
+  wordRelated: 'word-related',
+  /** 拾ったきっかけ */
+  wordTrigger: 'word-trigger',
+  /** 記事への道しるべの1件 */
+  wordArticle: 'word-article',
+  /** 探すリンク（data-site="yahoo|google"） */
+  wordSearch: 'word-search',
+  /** 説明の裏付けの1本（出典） */
+  wordSource: 'word-source',
+  /** 出典の表示の文 */
+  wordCredit: 'word-credit',
+  /** 本文の中の言葉の印（data-term-id。W3b で作り替える） */
   termMark: 'term-mark',
-  /** 用語の説明の箱 */
+  /** 言葉の箱（W3b で作り替える） */
   termNote: 'term-note',
   /** ［知ってる］ */
   termKnown: 'term-known',
@@ -63,7 +96,7 @@ export const testIds = {
    */
   editionsRow: 'editions-row',
   /**
-   * 追いつきの画面（data-edition-ids は決めた追いつく版の id。新しい順・空白で区切る。決める前は付けず、0版なら ''。決める間と話題を
+   * 追いつきの画面（data-edition-ids は決めた追いつく版の id。新しい順・空白で区切る。決める前は付けず、0版なら ''。決める間と言葉を
    * 読む間は aria-busy="true"。E2E と見本が「決め終えた」を待つための印）
    */
   catchUpPage: 'catch-up-page',

@@ -5,7 +5,7 @@
 import { useEffect, useRef, type JSX } from 'react'
 import { Modal } from '../../ui/Modal'
 import { testIds } from '../top/testIds'
-import { CLIP_TEXTS } from './detailTexts'
+import { CLIP_TEXTS } from './wordTexts'
 
 export interface ClipDialogProps {
   /** クリップの文（src/domain/clipText.ts の clipText） */

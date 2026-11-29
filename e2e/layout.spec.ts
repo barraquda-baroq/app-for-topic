@@ -7,10 +7,11 @@
 // 段階2で、作り物の版を入れた画面（トップ・詳細のシートとパネル・クリップの窓・版の一覧・追いつきの画面と、その詳細）も、同じ7つの
 // 幅で横にはみ出さない事・ヘッダーに版の表示が入る事（S は名前を出さない）・指の端末で押せる所が 34px 以上の事を足した（設計: 段階2の
 // 4.2 の塊 6・8. の 3）。作り物の版の中身はすべて作り物。
-// 段階3で、L の世界の話題の無い版（作り物の版の extras の noWorld）の世界の列に1行が出て、横にはみ出さず、国内のカードの詳細が
-// 世界の列に重なる事を足した（作者に伺っている Q18 の今の決め方 A。段階3の設計の 3.4・7. の「E2E（Firebase なし）」）
+// 言葉の版（作り直しの設計の 3.2。W3a）で、L の国内｜世界の2列と S・M の切り替えの列を1列の一覧に替えた。L は一覧が真ん中（最大 720px）で、
+// 詳細は右のパネル（画面の右の端まで・一覧と重ならない・横にはみ出さない）。詳細は上限いっぱいの言葉と、一覧に無い社の長い URL を文で出す
+// 言葉（作り物の版の extras の longWord・newerValues）で見る
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { FAKE_TOPIC_SCENES, makeFakeMonth } from '../src/test/fixtures/fakeEditions'
+import { makeFakeMonth } from '../src/test/fixtures/fakeEditions'
 import { cardOf, collectDiagnosticsOnFailure, openTop, tapSize } from './helpers'
 
 collectDiagnosticsOnFailure()
@@ -166,7 +167,7 @@ async function headerFits(page: Page, label: string) {
   else await expect(header.locator('.brand-name'), `${label}: 名前`).toBeVisible()
 }
 
-/** 開いている詳細の入れ物（L の列に重ねたパネルか、シート・真ん中の小さな画面） */
+/** 開いている詳細の入れ物（L の右のパネルか、シート・真ん中の小さな画面） */
 function detailBox(page: Page): Locator {
   return page.locator('.topic-panel, .modal.topic-sheet')
 }
@@ -174,7 +175,7 @@ function detailBox(page: Page): Locator {
 /** 開いている詳細を Esc で閉じる */
 async function closeDetail(page: Page) {
   await page.keyboard.press('Escape')
-  await expect(page.getByTestId('topic-detail')).toHaveCount(0)
+  await expect(page.getByTestId('word-detail')).toHaveCount(0)
 }
 
 /**
@@ -185,7 +186,7 @@ async function sweepScreens(page: Page, width: number, height: number, touch: bo
   const label = `${width}px`
   await page.setViewportSize({ width, height })
   await denyClipboard(page)
-  const { editions } = await openTop(page, '/', { seen: SEEN })
+  const { editions } = await openTop(page, '/', { seen: SEEN, editions: { extras: ['longWord', 'newerValues'] } })
   if (!editions) throw new Error('作り物の版を入れていません')
   const month = makeFakeMonth(editions)
   const newest = month.editions[month.editions.length - 1]
@@ -198,33 +199,45 @@ async function sweepScreens(page: Page, width: number, height: number, touch: bo
   if (touch) {
     await tapSize(page.getByTestId('edition-label'), `${label} 版の表示`)
     if (width < 600) await tapSize(page.getByTestId('sync-indicator'), `${label} 同期の表示`)
-    for (const tab of await page.getByTestId('top-switcher-tab').all()) await tapSize(tab, `${label} 切り替えの列`)
     const band = page.getByTestId('catch-up-band')
     await tapSize(band.getByRole('link', { name: '追いつく' }), `${label} ［追いつく］`)
     await tapSize(band.getByRole('button', { name: '追いつきの知らせを閉じる' }), `${label} 帯の［×］`)
     await tapSize(cardOf(page, newest.edition.order[1]), `${label} カード`, false)
-    await tapSize(page.getByTestId('choice-note').locator('summary'), `${label} この版の選び方`, false)
+    await tapSize(page.getByTestId('again-row').locator('.again-open').first(), `${label} また話題に の語`, false)
   }
 
-  // 詳細（一覧に無い社の長い URL を文で出す話題。L は列に重ねるパネル、S・M は下からのシート）
-  const topic = newest.topics[FAKE_TOPIC_SCENES.newerValues - 1]
-  await cardOf(page, topic.id).locator('.top-card-open').click()
-  const detail = page.getByTestId('topic-detail')
-  await expect(detail).toHaveAttribute('data-topic-id', topic.id)
+  // 詳細（一覧に無い社の長い URL を文で出す言葉と、上限いっぱいの言葉。L は右のパネル、S・M は下からのシート）
+  for (const id of [month.scenes.extras!.newerValues!, month.scenes.extras!.longWord!]) {
+    await cardOf(page, id).locator('.word-card-open').click()
+    const detail = page.getByTestId('word-detail')
+    await expect(detail).toHaveAttribute('data-word-id', id)
+    await expect(detail).toHaveAttribute('data-mode', wide ? 'panel' : 'sheet')
+    const box = detailBox(page)
+    // 出る動き（パネルは右から、シートは下から）が終わってから測る
+    await box.evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)))
+    await noSideScroll(page, `${label} 詳細`, box)
+    // 長い言葉の下の端（出どころ・下の細い字）まで送っても横にはみ出さない
+    await detail.locator('.word-foot').scrollIntoViewIfNeeded()
+    await noSideScroll(page, `${label} 詳細の下の端`, box)
+    if (id === month.scenes.extras!.longWord) continue
+    await closeDetail(page)
+  }
+  const detail = page.getByTestId('word-detail')
+  const word = month.scenes.extras!.longWord!
+  await expect(detail).toHaveAttribute('data-word-id', word)
   await expect(detail).toHaveAttribute('data-mode', wide ? 'panel' : 'sheet')
   const box = detailBox(page)
-  await noSideScroll(page, `${label} 詳細`, box)
   if (!wide) await sheetShape(box, `${label} 詳細のシート`)
   if (touch) {
     await tapSize(box.getByTestId('modal-close'), `${label} 詳細の［×］`)
     await tapSize(box.getByTestId('topic-clip'), `${label} ［クリップ］`, false)
     await tapSize(box.getByTestId('term-known').first(), `${label} ［知ってる］`, false)
-    // 出典のリンク（文の中の用語の印と違い、1行の独立したリンク。設計: 段階2の 3.4・docs/SPEC.md の 14.5）
-    await tapSize(box.locator('.topic-source-link').first(), `${label} 出典のリンク`, false)
+    // 出どころのリンク（1行の独立したリンク。設計: 段階2の 3.4・docs/SPEC.md の 14.5）
+    await tapSize(box.getByTestId('word-trigger').locator('a'), `${label} きっかけのリンク`, false)
+    await tapSize(box.getByTestId('word-article').first().locator('a'), `${label} 道しるべのリンク`, false)
+    await tapSize(box.getByTestId('word-search').first().locator('a'), `${label} 探すリンク`, false)
+    await tapSize(box.getByTestId('word-source').first().locator('a'), `${label} 出典のリンク`, false)
   }
-  // 長い話題の下の端（出典・下の細い字）まで送っても横にはみ出さない
-  await detail.locator('.topic-foot').scrollIntoViewIfNeeded()
-  await noSideScroll(page, `${label} 詳細の下の端`, box)
 
   // クリップの窓（詳細の上に重ねる小さな画面）
   await box.getByTestId('topic-clip').click()
@@ -257,18 +270,18 @@ async function sweepScreens(page: Page, width: number, height: number, touch: bo
   const catchUp = page.getByTestId('catch-up-page')
   await expect(catchUp).toHaveAttribute('data-edition-ids', /.+/)
   await expect(catchUp).not.toHaveAttribute('aria-busy', 'true')
-  const first = catchUp.getByTestId('top-card').first()
+  const first = catchUp.getByTestId('word-card').first()
   await expect(first).toBeVisible()
   await noSideScroll(page, `${label} 追いつき`)
   if (touch) await tapSize(first, `${label} 追いつきのカード`, false)
-  await first.locator('.top-card-open').click()
+  await first.locator('.word-card-open').click()
   await expect(detail).toHaveAttribute('data-mode', 'sheet')
   const sheet = page.locator('.modal.topic-sheet')
   await noSideScroll(page, `${label} 追いつきの詳細`, sheet)
   if (!wide) await sheetShape(sheet, `${label} 追いつきの詳細`)
   await closeDetail(page)
 
-  // トップへ戻ると、開いた話題が「既読 n件」に沈んでいる
+  // トップへ戻ると、開いた言葉が「既読 n件」に沈んでいる
   await page.evaluate(() => {
     window.location.hash = '/'
   })
@@ -300,33 +313,44 @@ test.describe('横にスクロールしない（PC）', { tag: ['@pc'] }, () => 
       await sweepScreens(page, width, height, false)
     })
 
-    test(`${width}px: 世界の話題の無い版は、世界の列に1行が出て横にはみ出さない。国内のカードの詳細は世界の列に重なる`, async ({
+    test(`${width}px: 一覧は最大 720px の1列で真ん中。詳細は右のパネル（画面の右の端まで・一覧と重ならない・横にはみ出さない）`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height })
-      const { editions } = await openTop(page, '/', { editions: { extras: ['noWorld'] } })
+      const { editions } = await openTop(page)
       const month = makeFakeMonth(editions!)
       const newest = month.editions[month.editions.length - 1]
-      expect(month.scenes.extras?.noWorld?.removed.length).toBeGreaterThan(0)
-      const columns = page.locator('.top-column')
-      await expect(columns).toHaveCount(2)
-      const world = columns.nth(1).locator('[data-testid="top-section"][data-section="world"]')
-      await expect(world.getByRole('heading', { level: 2 })).toHaveText('世界（知るべき順）')
-      await expect(world.getByTestId('top-section-empty')).toHaveText('この版には世界の話題がありません')
-      await expect(world.getByTestId('top-card')).toHaveCount(0)
-      // 「この版の選び方」は世界の列のいちばん下のまま。国内の列には1行を出さない
-      await expect(columns.nth(1).getByTestId('choice-note')).toBeVisible()
-      await expect(columns.nth(0).getByTestId('top-section-empty')).toHaveCount(0)
-      await expect(columns.nth(0).getByTestId('top-card')).toHaveCount(newest.edition.order.length)
-      await noSideScroll(page, `${width}px 世界の話題の無い版`)
-      // 国内のカードを開くと、詳細のパネルは（空の）世界の列に重なる
-      await cardOf(page, newest.edition.order[0]).locator('.top-card-open').click()
-      const detail = page.getByTestId('topic-detail')
+      const list = page.getByTestId('top-edition')
+      const centered = async (label: string) => {
+        const b = (await list.boundingBox())!
+        expect(b.width, `${label}: 一覧の幅`).toBeLessThanOrEqual(720)
+        expect(Math.abs(b.x - (width - b.x - b.width)), `${label}: 一覧は真ん中`).toBeLessThanOrEqual(2)
+      }
+      await centered(`${width}px トップ`)
+      await noSideScroll(page, `${width}px トップ`)
+      await cardOf(page, newest.edition.order[0]).locator('.word-card-open').click()
+      const detail = page.getByTestId('word-detail')
       await expect(detail).toHaveAttribute('data-mode', 'panel')
-      await expect(columns.nth(1).locator('.topic-panel')).toHaveCount(1)
-      await expect(columns.nth(0).locator('.topic-panel')).toHaveCount(0)
-      await noSideScroll(page, `${width}px 世界の話題の無い版の詳細`, page.locator('.topic-panel'))
+      const panel = page.locator('.topic-panel')
+      await panel.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)))
+      const p = (await panel.boundingBox())!
+      const l = (await list.boundingBox())!
+      expect(Math.abs(p.x + p.width - width), 'パネルは画面の右の端まで').toBeLessThanOrEqual(1)
+      expect(p.width, 'パネルの幅').toBeGreaterThanOrEqual(380)
+      expect(l.x + l.width, '一覧とパネルが重ならない').toBeLessThanOrEqual(p.x + 0.5)
+      expect(l.x, '一覧は画面の中').toBeGreaterThanOrEqual(0)
+      // パネルはヘッダーの下から画面の下の端まで
+      const header = (await page.getByTestId('app-header').boundingBox())!
+      expect(Math.abs(p.y - (header.y + header.height)), 'パネルの上の端').toBeLessThanOrEqual(1)
+      expect(Math.abs(p.y + p.height - height), 'パネルの下の端').toBeLessThanOrEqual(1)
+      await noSideScroll(page, `${width}px 右のパネル`, panel)
+      // パネルの中だけを下の端まで送れる（後ろの一覧は動かない）
+      const before = await page.evaluate(() => window.scrollY)
+      await panel.locator('.topic-panel-body').evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
+      await expect(detail.locator('.word-foot')).toBeInViewport()
+      expect(await page.evaluate(() => window.scrollY)).toBe(before)
       await closeDetail(page)
+      await centered(`${width}px パネルを閉じた後`)
     })
   }
 
@@ -412,11 +436,11 @@ test.describe('横にスクロールしない・押せる所の大きさ（M）'
         return { left: s.paddingLeft, right: s.paddingRight, bottom: s.paddingBottom }
       })
     // 一覧はもう同じ空け方（max(余白, セーフエリア)）
-    expect(await pad(page.locator('.top-stack-body'))).toMatchObject({ left: '47px', right: '47px' })
+    expect(await pad(page.locator('.top-body'))).toMatchObject({ left: '47px', right: '47px' })
 
-    await cardOf(page, newest.edition.order[1]).locator('.top-card-open').click()
+    await cardOf(page, newest.edition.order[1]).locator('.word-card-open').click()
     const sheet = page.locator('.modal.topic-sheet')
-    await expect(sheet.getByTestId('topic-detail')).toBeVisible()
+    await expect(sheet.getByTestId('word-detail')).toBeVisible()
     for (const part of ['.modal-head', '.modal-body', '.modal-foot'])
       expect(await pad(sheet.locator(part)), `詳細のシートの ${part}`).toMatchObject({ left: '47px', right: '47px' })
 

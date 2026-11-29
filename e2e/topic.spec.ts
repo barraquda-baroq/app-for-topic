@@ -1,19 +1,18 @@
-// 話題の詳細の E2E（docs/SPEC.md の 9. の「詳細」・14.5。設計: 段階2の 4.2 の塊 2）。Firebase 無しで、テスト用のログインと作り物の版を
-// 決めた時刻で入れて開き（e2e/helpers.ts の openTop）、トップのカードを待たずに開発用のフック（window.__ts.openTopic）で詳細を開く
-// （side を渡さないので、L も真ん中の小さな画面。L の列に重ねるパネルは、塊をまたぐ e2e/flows.spec.ts）。
-// S・M は下からのシート。［×］・Esc・戻るで閉じる・読み込み直すと開き直す・強調（.emph の数が作り物の強調と同じ）・用語の印を押すと
-// 説明の箱・箱の中の Esc で箱だけ閉じる・［知ってる］→［取り消す］→閉じても記録が変わらない・［知ってる］→閉じると記録が付き、
-// 開き直すと語が出ない・訂正が見出しの上に足した順・前の話題へのリンク（履歴を増やさない）・出典のリンクの数（◇◇日報の URL は文）・
-// 長い話題をシートの中だけで下まで送れる。作り物の版はテストの側でも同じ作り方で作って比べる（中身はすべて作り物）。
-// 段階3で、出典の区切りの見出し（「出典」）・出典の表示の文と CC BY の出典の話題の頭の1行（作り物の社の credit。作り物の版の extras の
-// creditSources）・カードの「出典: …（nか所）」を足した（段階3の設計の 3.4・7. の「E2E（Firebase なし）」）
+// 言葉の詳細の E2E（docs/SPEC.md の 9. の「詳細」・14.5。設計: 段階2の 4.2 の塊 2・作り直しの設計の 3.3・2.5）。Firebase 無しで、テスト用の
+// ログインと作り物の版を決めた時刻で入れて開き（e2e/helpers.ts の openTop）、トップのカードを待たずに開発用のフック（window.__ts.openTopic）で
+// 詳細を開く（side を渡さないので、L も真ん中の小さな画面。L の右のパネルは e2e/top.spec.ts・e2e/layout.spec.ts）。
+// S・M は下からのシート。［×］・Esc・戻るで閉じる・読み込み直すと開き直す・欄の並びと欄の印・いま世界では の AI の知識の文の見た目・
+// AI の見方の枠（見出しの印と結びの文も枠の中）・view が null / paths が null の言葉（本物のストアの道で）・［知ってる］→［取り消す］→閉じても
+// 記録が変わらない・［知ってる］→閉じると記録が付き、開き直すと「知ってる」の印・訂正が見出しの上に足した順・出どころ4つのリンク（決まりを
+// 通した URL だけ・新しい窓）・詳細を開いても外のホストへ何も取りに行かない・上限いっぱいの言葉をシートの中だけで下まで送れる。
+// 作り物の版はテストの側でも同じ作り方で作って比べる（中身はすべて作り物）
 import { expect, test, type Page } from '@playwright/test'
-import { creditText } from '../src/domain/credit'
-import { repairTopic, type ShownTopic } from '../src/domain/repair'
-import { detailTextFields, findTermHits, hitsOf, richSegments } from '../src/domain/termMarks'
-import { FAKE_CREDIT_AUTHOR, FAKE_TOPIC_SCENES, makeFakeMonth, type FakeMonth } from '../src/test/fixtures/fakeEditions'
-import { FAKE_OUTLETS } from '../src/test/fixtures/fakeOutlets'
-import { cardOf, collectDiagnosticsOnFailure, noHorizontalScroll, openTop, type OpenTopOptions } from './helpers'
+import { repairWord, type ShownWord } from '../src/domain/repair'
+import { searchLinks } from '../src/domain/searchLinks'
+import { FAKE_TOPIC_SCENES, makeFakeMonth, type FakeMonth } from '../src/test/fixtures/fakeEditions'
+import { FAKE_CREDIT_OUTLETS, FAKE_OUTLETS } from '../src/test/fixtures/fakeOutlets'
+import { fetchingElements } from '../src/test/noFetch'
+import { collectDiagnosticsOnFailure, noHorizontalScroll, openTop, type OpenTopOptions } from './helpers'
 
 collectDiagnosticsOnFailure()
 
@@ -25,7 +24,7 @@ interface Opened {
 
 /**
  * 決めた時刻（既定 2026-11-15 14:10）で作り物の版を入れてトップを開き、ストアのいちばん新しい出せる版が開くまで待つ（トップの画面の
- * カード（塊 1）を待たない。ページの中で開発サーバーのストアのモジュールを読む）
+ * カードを待たない。ページの中で開発サーバーのストアのモジュールを読む）
  */
 async function openForDetail(page: Page, options: OpenTopOptions = {}): Promise<Opened> {
   const r = await openTop(page, '/', { ...options, expect: { testId: 'top-page' } })
@@ -46,10 +45,10 @@ async function openForDetail(page: Page, options: OpenTopOptions = {}): Promise<
 }
 
 /** 開発用のフックで詳細を開き、出るまで待つ（side は渡さない = S・M はシート、L は真ん中の小さな画面） */
-async function openDetail(page: Page, topicId: string) {
-  expect(await page.evaluate((id) => window.__ts.openTopic(id), topicId)).toBe(true)
-  const detail = page.getByTestId('topic-detail')
-  await expect(detail).toHaveAttribute('data-topic-id', topicId)
+async function openDetail(page: Page, wordId: string) {
+  expect(await page.evaluate((id) => window.__ts.openTopic(id), wordId)).toBe(true)
+  const detail = page.getByTestId('word-detail')
+  await expect(detail).toHaveAttribute('data-word-id', wordId)
   return detail
 }
 
@@ -70,37 +69,38 @@ function knownRecord(page: Page, termId: string) {
   )
 }
 
-function shown(raw: unknown): ShownTopic {
-  const r = repairTopic(raw, { outlets: FAKE_OUTLETS })
-  if (r.kind !== 'ok') throw new Error('作り物の話題を写しにできません')
+function shown(raw: unknown): ShownWord {
+  const r = repairWord(raw, { outlets: FAKE_OUTLETS })
+  if (r.kind !== 'ok') throw new Error('作り物の言葉を写しにできません')
   return r.value
 }
 
-/** 作り物の話題を id で（版をまたいで） */
-function topicOf(month: FakeMonth, id: string): ShownTopic {
+/** 作り物の言葉を id で（版をまたいで） */
+function wordOf(month: FakeMonth, id: string): ShownWord {
   const raw = month.editions.flatMap((e) => e.topics).find((t) => t.id === id)
-  if (!raw) throw new Error(`作り物の話題 ${id} がありません`)
+  if (!raw) throw new Error(`作り物の言葉 ${id} がありません`)
   return shown(raw)
 }
 
+const sheet = (page: Page) => page.locator('.modal.topic-sheet')
+
 test.describe('詳細のシート（作り物の版・Firebase 無し）', { tag: ['@pc', '@s', '@m'] }, () => {
   test(
-    '開くとシート（題は版の行・見出しへフォーカス）。［×］・Esc・戻るのどれでも閉じる',
+    '開くとシート（題は版と種類・見出しへフォーカス）。［×］・Esc・戻るのどれでも閉じる',
     { tag: ['@ios'] },
     async ({ page }) => {
       const { newest } = await openForDetail(page)
-      const id = newest.topics[FAKE_TOPIC_SCENES.major - 1].id
+      const id = newest.topics[0].id
       const url = page.url()
 
       let detail = await openDetail(page, id)
       await expect(detail).toHaveAttribute('data-mode', 'sheet')
-      const sheet = page.locator('.modal.topic-sheet')
-      await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('11/15（日）12:00版・国内・テクノロジー')
-      await expect(detail.locator('.topic-title')).toBeFocused()
+      await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('11/15（日）12:00版・きょうの話題')
+      await expect(detail.locator('.word-title')).toBeFocused()
       expect(await sheetInHistory(page)).toMatchObject({ kind: 'topic', id, side: null })
       // 詳細は行き先にしない（URL は変わらない）
       expect(page.url()).toBe(url)
-      await sheet.getByTestId('modal-close').click()
+      await sheet(page).getByTestId('modal-close').click()
       await expect(detail).toHaveCount(0)
       expect(await sheetInHistory(page)).toBeNull()
 
@@ -116,83 +116,110 @@ test.describe('詳細のシート（作り物の版・Firebase 無し）', { tag
     },
   )
 
-  test('読み込み直すと、開いていた話題を開き直す', async ({ page }) => {
+  test('読み込み直すと、開いていた言葉を開き直す', async ({ page }) => {
     const { newest } = await openForDetail(page)
-    const id = newest.topics[FAKE_TOPIC_SCENES.jpRulingParty - 1].id
+    const id = newest.topics[FAKE_TOPIC_SCENES.person - 1].id
     await openDetail(page, id)
     await page.reload()
-    await expect(page.getByTestId('topic-detail')).toHaveAttribute('data-topic-id', id, { timeout: 15_000 })
+    await expect(page.getByTestId('word-detail')).toHaveAttribute('data-word-id', id, { timeout: 15_000 })
     // 開き直した後も、閉じれば印が外れる
-    await page.locator('.modal.topic-sheet').getByTestId('modal-close').click()
-    await expect(page.getByTestId('topic-detail')).toHaveCount(0)
+    await sheet(page).getByTestId('modal-close').click()
+    await expect(page.getByTestId('word-detail')).toHaveCount(0)
     expect(await sheetInHistory(page)).toBeNull()
   })
 
-  test(
-    '強調の数が作り物の強調と同じ。用語の印を押すと段落の下に説明の箱、箱の中の Esc は箱だけ閉じる',
-    { tag: ['@ios'] },
-    async ({ page }) => {
-      const { newest } = await openForDetail(page)
-      const topic = shown(newest.topics[FAKE_TOPIC_SCENES.jpRulingParty - 1])
-      const detail = await openDetail(page, topic.id)
-      // 強調は、用語の印の境で分かれる所も1つずつ数える（src/features/topic/RichText.tsx と同じ区切り）
-      const fields = detailTextFields(topic)
-      const hits = findTermHits(fields, topic.terms)
-      const strong = fields.reduce(
-        (n, f) => n + richSegments(f.text, topic.emphasis[f.key] ?? [], hitsOf(hits, f.key)).filter((s) => s.strong).length,
-        0,
-      )
-      expect(strong).toBeGreaterThan(0)
-      await expect(detail.locator('strong.emph')).toHaveCount(strong)
-      await expect(detail.getByTestId('term-mark')).toHaveCount(hits.length)
-
-      const mark = detail.getByTestId('term-mark').first()
-      const termId = (await mark.getAttribute('data-term-id'))!
-      await mark.click()
-      const box = detail.getByTestId('term-note')
-      await expect(box).toBeVisible()
-      await expect(box).toHaveAttribute('data-term-id', termId)
-      await expect(mark).toHaveAttribute('aria-expanded', 'true')
-      await expect(box).toContainText(topic.terms.find((t) => t.termId === termId)!.explanation)
-      await box.getByTestId('term-known').focus()
-      await page.keyboard.press('Escape')
-      await expect(box).toHaveCount(0)
-      await expect(detail).toBeVisible()
-      await expect(mark).toBeFocused()
-      // もう一度 Esc でシートが閉じる
-      await page.keyboard.press('Escape')
-      await expect(detail).toHaveCount(0)
-    },
-  )
-
-  test('［知ってる］→［取り消す］→閉じても記録は変わらない。［知ってる］→閉じると記録が付き、開き直すと語が出ない', async ({
+  test('欄の並び・欄の印（basis ごと）・いま世界では の AI の知識の文の見た目・AI の見方の枠（見出しの印と結びの文も枠の中）', async ({
     page,
   }) => {
     const { newest } = await openForDetail(page)
-    const id = newest.topics[FAKE_TOPIC_SCENES.jpRulingParty - 1].id
-    let detail = await openDetail(page, id)
-    const termId = (await detail.getByTestId('term-mark').first().getAttribute('data-term-id'))!
-    const row = () => page.locator(`.topic-term[data-term-id="${termId}"]`)
+    const word = shown(newest.topics[0])
+    const detail = await openDetail(page, word.id)
+    await expect(detail.getByTestId('word-field')).toHaveCount(6)
+    expect(await detail.getByTestId('word-field').evaluateAll((els) => els.map((e) => e.getAttribute('data-field')))).toEqual([
+      'what',
+      'why',
+      'now',
+      'view',
+      'related',
+      'origins',
+    ])
+    await expect(detail.getByTestId('word-basis')).toHaveText(['資料で確かめた', '一部を資料で確かめた'])
+    // AI の知識の文は前置きと左の線・地の色で、出典つきの文と見た目でも分ける
+    const ai = detail.locator('[data-testid="word-now-part"][data-t="ai"]').first()
+    await expect(ai).toContainText(/^AI の知識（2026年5月ごろまで）では、/)
+    const looks = await ai.evaluate((e) => {
+      const s = getComputedStyle(e)
+      const checked = e.parentElement!.querySelector('[data-t="checked"]')!
+      return {
+        line: s.borderLeftWidth,
+        ground: s.backgroundColor,
+        checkedLine: getComputedStyle(checked).borderLeftWidth,
+        checkedGround: getComputedStyle(checked).backgroundColor,
+      }
+    })
+    expect(looks.line).toBe('3px')
+    expect(looks.checkedLine).toBe('0px')
+    expect(looks.ground).not.toBe(looks.checkedGround)
+    // AI の見方は枠で囲み、見出しの印・利害の断り・結びの文も枠の中
+    const view = detail.locator('[data-testid="word-field"][data-field="view"]')
+    expect(await view.evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe('solid')
+    await expect(view.locator('.word-view-head')).toHaveText('AI の意見の欄です（事実の欄とは分けています）。')
+    await expect(view.getByTestId('word-interest')).toHaveAttribute('data-interest', 'maker')
+    await expect(view.getByTestId('word-view-closing')).toHaveText(
+      'AI の見方です。偏りがありうるので、ほかの見方も確かめてください。',
+    )
+    await expect(view.getByTestId('word-stance')).toHaveCount(2)
+    await noHorizontalScroll(page)
+  })
 
-    await row().getByTestId('term-known').click()
-    await expect(row()).toContainText('知ってるにしました')
-    await row().getByRole('button', { name: '取り消す' }).click()
-    await expect(row().getByTestId('term-known')).toBeVisible()
-    await page.locator('.modal.topic-sheet').getByTestId('modal-close').click()
-    await expect(detail).toHaveCount(0)
-    expect(await knownRecord(page, termId)).toBeNull()
-
-    detail = await openDetail(page, id)
-    await row().getByTestId('term-known').click()
-    // 押しただけでは書かない（閉じるまで［取り消す］で戻せる）
-    expect(await knownRecord(page, termId)).toBeNull()
+  test('view が null の言葉は AI の見方の所を出さず、paths が null の言葉は進む先だけを出さない（端末のストアを通して）', async ({
+    page,
+  }) => {
+    const { month } = await openForDetail(page, { editions: { extras: ['connectorRejects'] } })
+    const { noView, noPaths } = month.scenes.extras!.connectorRejects!
+    let detail = await openDetail(page, noView)
+    await expect(detail.locator('[data-testid="word-field"][data-field="view"]')).toHaveCount(0)
+    await expect(detail.getByTestId('word-view-closing')).toHaveCount(0)
+    await expect(detail.getByTestId('word-interest')).toHaveCount(1)
+    // 急上昇の語が見出しの語と違うので、きっかけは「急上昇の語から選びました」の形
+    await expect(detail.getByTestId('word-trigger')).toContainText('Google トレンドの急上昇（日本）の語から選びました')
     await page.keyboard.press('Escape')
     await expect(detail).toHaveCount(0)
-    await expect.poll(() => knownRecord(page, termId)).toMatchObject({ on: true })
+    detail = await openDetail(page, noPaths)
+    const view = detail.locator('[data-testid="word-field"][data-field="view"]')
+    await expect(view.getByTestId('word-stance')).toHaveCount(3)
+    await expect(view.locator('.word-split')).toHaveCount(1)
+    await expect(view.locator('.word-paths')).toHaveCount(0)
+    await expect(view.getByTestId('word-view-closing')).toBeVisible()
+  })
 
-    detail = await openDetail(page, id)
-    await expect(detail.locator(`[data-testid="term-mark"][data-term-id="${termId}"]`)).toHaveCount(0)
-    await expect(row()).toHaveCount(0)
+  test('［知ってる］→［取り消す］→閉じても記録は変わらない。［知ってる］→閉じると記録が付き、開き直すと「知ってる」の印', async ({
+    page,
+  }) => {
+    const { newest } = await openForDetail(page)
+    const word = shown(newest.topics[1])
+    let detail = await openDetail(page, word.id)
+    const head = () => page.getByTestId('word-detail').locator('.word-head')
+
+    await head().getByTestId('term-known').click()
+    await expect(head()).toContainText('知ってるにしました')
+    await head().getByRole('button', { name: '取り消す' }).click()
+    await expect(head().getByTestId('term-known')).toBeVisible()
+    await sheet(page).getByTestId('modal-close').click()
+    await expect(detail).toHaveCount(0)
+    expect(await knownRecord(page, word.termId)).toBeNull()
+
+    detail = await openDetail(page, word.id)
+    await head().getByTestId('term-known').click()
+    // 押しただけでは書かない（閉じるまで［取り消す］で戻せる）
+    expect(await knownRecord(page, word.termId)).toBeNull()
+    await page.keyboard.press('Escape')
+    await expect(detail).toHaveCount(0)
+    await expect.poll(() => knownRecord(page, word.termId)).toEqual({ on: true, asOf: word.asOf })
+
+    detail = await openDetail(page, word.id)
+    await expect(head().locator('.term-known-mark')).toHaveText('知ってる')
+    await expect(head().getByTestId('term-known')).toHaveCount(0)
   })
 
   test('訂正は見出しの上に、足した順に「訂正: …」', async ({ page }) => {
@@ -201,119 +228,143 @@ test.describe('詳細のシート（作り物の版・Firebase 無し）', { tag
     const detail = await openDetail(page, id)
     const texts = month.corrections.filter((c) => c.topicId === id).map((c) => `訂正: ${c.text}`)
     expect(texts).toHaveLength(2)
-    await expect(detail.getByTestId('topic-correction')).toHaveText(texts)
+    await expect(detail.getByTestId('word-correction')).toHaveText(texts)
     const above = await detail.evaluate((root) => {
-      const box = root.querySelector('[data-testid="topic-correction"]')!
-      const title = root.querySelector('.topic-title')!
+      const box = root.querySelector('[data-testid="word-correction"]')!
+      const title = root.querySelector('.word-title')!
       return Boolean(box.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING)
     })
     expect(above).toBe(true)
   })
 
-  test('前の話題へのリンクで、同じシートの中身が替わる（履歴を増やさない）。閉じると1回で戻る', async ({ page }) => {
-    const { month } = await openForDetail(page)
-    const [, second, third] = month.scenes.chain
-    const detail = await openDetail(page, third)
-    const length = await page.evaluate(() => window.history.length)
-    const prev = detail.getByRole('button', { name: /^前の話題:/ })
-    await expect(prev).toContainText(topicOf(month, second).headline)
-    await prev.click()
-    await expect(detail).toHaveAttribute('data-topic-id', second)
-    await expect(page.locator('.modal.topic-sheet').getByRole('heading', { level: 2 })).toHaveText(
-      '11/14（土）20:00版・国内・経済',
-    )
-    expect(await page.evaluate(() => window.history.length)).toBe(length)
-    expect(await sheetInHistory(page)).toMatchObject({ id: second })
-    // 続報の話題: 頭の行に「続報」・もっと新しい続報へのリンク
-    await expect(detail.locator('.topic-head')).toContainText('続報')
-    await expect(detail.getByRole('button', { name: /^この話題には続報があります:/ })).toContainText(
-      topicOf(month, third).headline,
-    )
-    await page.locator('.modal.topic-sheet').getByTestId('modal-close').click()
-    await expect(detail).toHaveCount(0)
-    expect(await sheetInHistory(page)).toBeNull()
-  })
-
-  test('出典: リンクにする出典だけ新しいタブのリンク、一覧に無い社（◇◇日報）の URL は文で出す', async ({ page }) => {
-    const { newest } = await openForDetail(page)
-    const topic = shown(newest.topics[FAKE_TOPIC_SCENES.newerValues - 1])
-    const detail = await openDetail(page, topic.id)
-    const sources = detail.locator('.topic-sources')
-    await expect(sources.locator('.topic-section-head')).toHaveText('出典')
-    const linked = topic.sources.filter((s) => s.link)
-    expect(linked.length).toBeGreaterThan(0)
-    await expect(sources.locator('a')).toHaveCount(linked.length)
-    for (const [i, s] of linked.entries()) {
-      const a = sources.locator('a').nth(i)
-      await expect(a).toHaveAttribute('href', s.link!)
-      await expect(a).toHaveAttribute('target', '_blank')
-      await expect(a).toHaveAttribute('rel', 'noopener noreferrer')
-    }
-    const plain = topic.sources.find((s) => !s.link)!
-    expect(plain.outlet).toBe('◇◇日報')
-    await expect(sources.locator('.topic-url')).toHaveText([plain.url])
-    await noHorizontalScroll(page)
-  })
-})
-
-test.describe('出典の表示（段階3。作り物の社の credit・Firebase 無し）', { tag: ['@pc', '@s'] }, () => {
-  test('カードは「出典: 〇〇省・△△庁 ほか（3か所）」（出典にした所の数）', async ({ page }) => {
-    const r = await openTop(page, '/', { editions: { extras: ['creditSources'] } })
-    const month = makeFakeMonth(r.editions!)
-    const press = topicOf(month, month.scenes.extras!.creditSources!.pressTopicId)
-    await expect(cardOf(page, press.id).locator('.top-card-foot')).toContainText('出典: 〇〇省・△△庁 ほか（3か所）')
-  })
-
-  test('府省・庁の出典は、リンクと日時の下に出典の表示の文（リンクにしない）。リンクにしない社（〇〇協会）は URL も文', async ({
+  test('出どころ4つ: きっかけ・道しるべ・探す・出典のリンクは決まりを通した URL だけ、新しい窓。リンクにしない社（〇〇協会）は URL を文で', async ({
     page,
   }) => {
-    const { month } = await openForDetail(page, { editions: { extras: ['creditSources'] } })
-    const press = topicOf(month, month.scenes.extras!.creditSources!.pressTopicId)
-    const detail = await openDetail(page, press.id)
-    const rows = detail.locator('.topic-source')
-    await expect(rows).toHaveCount(3)
-    for (const [i, s] of press.sources.entries()) {
-      const credit = creditText(s, FAKE_OUTLETS)!
-      expect(credit).toContain('を加工して作成（加工: Topic Studio（AI による要約））')
-      await expect(rows.nth(i).getByTestId('topic-credit')).toHaveText(credit)
-      await expect(rows.nth(i).getByTestId('topic-credit').locator('a')).toHaveCount(0)
-    }
-    // 〇〇協会はリンクにしない（URL は文）
-    await expect(rows.nth(2).locator('a')).toHaveCount(0)
-    await expect(rows.nth(2).locator('.topic-url')).toHaveText(press.sources[2].url)
-    // 府省・庁の話題には頭の1行を出さない
-    await expect(detail.getByTestId('topic-credit-head')).toHaveCount(0)
+    const { newest } = await openForDetail(page)
+    const word = shown(newest.topics[0])
+    let detail = await openDetail(page, word.id)
+    const origins = detail.locator('[data-testid="word-field"][data-field="origins"]')
+    await expect(origins.locator('.word-sub')).toHaveText(['拾ったきっかけ', '記事への道しるべ', '探す', '説明の裏付け'])
+    await expect(origins.getByTestId('word-article')).toHaveCount(word.articles.length)
+    const hrefs = await origins
+      .locator('a')
+      .evaluateAll((as) =>
+        as.map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') })),
+      )
+    expect(hrefs.map((h) => h.href)).toEqual([
+      (word.trigger as { url: string }).url,
+      ...word.articles.map((a) => a.url),
+      ...searchLinks(word.searchQuery).map((l) => l.url),
+      ...word.sources.map((s) => s.link),
+    ])
+    for (const h of hrefs) expect(h).toMatchObject({ target: '_blank', rel: 'noopener noreferrer' })
+    // 道しるべの横にホスト名（文字だけ）
+    await expect(origins.locator('.origin-host').first()).toHaveText('example.com')
+    await page.keyboard.press('Escape')
+    await expect(detail).toHaveCount(0)
+    // リンクにしない社
+    const pdl = shown(newest.topics[FAKE_TOPIC_SCENES.pdlAndNoLink - 1])
+    detail = await openDetail(page, pdl.id)
+    const i = pdl.sources.findIndex((s) => s.outlet === FAKE_CREDIT_OUTLETS.noLink)
+    const row = detail.getByTestId('word-source').nth(i)
+    await expect(row.locator('a')).toHaveCount(0)
+    await expect(row.locator('.word-url')).toHaveText(pdl.sources[i].url)
     await noHorizontalScroll(page)
   })
 
-  test('CC BY の出典（□□ボイス）の話題だけ、見出しの下に元記事と著者の1行と元記事へのリンク', async ({ page }) => {
-    const { month } = await openForDetail(page, { editions: { extras: ['creditSources'] } })
-    const ccBy = topicOf(month, month.scenes.extras!.creditSources!.ccByTopicId)
-    const detail = await openDetail(page, ccBy.id)
-    const head = detail.getByTestId('topic-credit-head')
-    await expect(head).toContainText(
-      `この話題は、□□ボイス「${ccBy.sources[0].title}」（著者: ${FAKE_CREDIT_AUTHOR}）を元に、Topic Studio（AI による要約）が要約・翻訳しました`,
+  test('知らない値・欄のある言葉（後の版のコネクタ）も出し、一覧に無い社の出典はリンクにしない', async ({ page }) => {
+    const { month } = await openForDetail(page, { editions: { extras: ['newerValues'] } })
+    const word = wordOf(month, month.scenes.extras!.newerValues!)
+    const detail = await openDetail(page, word.id)
+    await expect(detail.locator('.word-title-word')).toHaveText(word.word)
+    await expect(detail.locator('[data-testid="word-field"][data-field="what"]').getByTestId('word-basis')).toHaveText(
+      /^AI の知識/,
     )
-    const link = head.getByRole('link')
-    await expect(link).toHaveText(`元記事: □□ボイス「${ccBy.sources[0].title}」`)
-    await expect(link).toHaveAttribute('href', ccBy.sources[0].url)
-    await expect(link).toHaveAttribute('target', '_blank')
-    await expect(detail.getByTestId('topic-credit')).toHaveText(creditText(ccBy.sources[0], FAKE_OUTLETS)!)
+    const last = detail.getByTestId('word-source').last()
+    await expect(last.locator('a')).toHaveCount(0)
+    await expect(last.getByTestId('word-credit')).toHaveCount(0)
     await noHorizontalScroll(page)
   })
 })
 
-test.describe('長い話題（作り物の版・Firebase 無し）', { tag: ['@s'] }, () => {
+// 端末から記事のホストへ取りに行かない（作り直しの設計の 2.5・9.2 の W3a）: 詳細を開いただけでは、道しるべ・探すリンク・アイコン・画像の
+// どのホストへも要求を出さない（リンクは押すまで取りに行かない）。作り物の版の URL は https://example.com/… なので、要求が出ればその
+// ホストが記録に残る。要求は2つの所で見張る: page.on('request') と、Chromium の CDP（Network.requestWillBeSent）。わざと壊して分かった
+// 事（W3a）: CSS の背景画像・img・fetch は page.on('request') に出るが、SVG の <image href> の読み込みは出ない（CDP には出る）。あわせて
+// 文書の要素も見る（a の href のほかに外のホストを指す URL・a の ping・style の url(…)。詳細の中は、取りに行く要素そのものも置かない。
+// src/test/noFetch.ts）。文書全体の検査は、詳細を開く前の形と比べて足された物だけを見る（ログインの部品（Firebase Auth）が起動の時に
+// 自分の script を head に足すため。詳細とは関わらない）。この端末（@pc・@s）はどちらも Chromium
+test.describe('詳細を開いても外のホストへ取りに行かない', { tag: ['@pc', '@s'] }, () => {
+  test('S のシート・L の右のパネルを開いた間の要求は、開発サーバーのホストだけ。先読みの link・画像・SVG の image も無い', async ({
+    page,
+  }) => {
+    const { newest } = await openForDetail(page, { editions: { extras: ['newerValues'] } })
+    const origin = new URL(page.url()).host
+    const outside: string[] = []
+    const isOutside = (url: string) =>
+      !url.startsWith('data:') && !url.startsWith('blob:') && !url.startsWith('about:') && new URL(url).host !== origin
+    page.on('request', (r) => {
+      if (isOutside(r.url())) outside.push(r.url())
+    })
+    const cdp = await page.context().newCDPSession(page)
+    const seenByCdp: string[] = []
+    cdp.on('Network.requestWillBeSent', (e) => {
+      seenByCdp.push(e.request.url)
+      if (isOutside(e.request.url)) outside.push(`cdp: ${e.request.url}`)
+    })
+    await cdp.send('Network.enable')
+    // 見張りが効いている事を先に確かめる（開発サーバーへの要求が CDP に出る）
+    const probe = `${new URL(page.url()).origin}/?cdp-probe=1`
+    expect(await page.evaluate((u) => fetch(u).then((r) => r.ok), probe)).toBe(true)
+    await expect.poll(() => seenByCdp.includes(probe)).toBe(true)
+    // 詳細を開く前の文書の形（起動の時に足された物が落ち着いてから）
+    await page.waitForLoadState('networkidle')
+    const before = await page.evaluate(fetchingElements, { within: null, localHost: origin })
+    expect(await page.getByTestId('word-detail').count()).toBe(0)
+    for (const word of newest.topics) {
+      const wide = (page.viewportSize()?.width ?? 0) >= 900
+      if (wide) {
+        await page.locator(`[data-testid="word-card"][data-word-id="${word.id}"] .word-card-open`).click()
+      } else {
+        expect(await page.evaluate((id) => window.__ts.openTopic(id), word.id)).toBe(true)
+      }
+      const detail = page.getByTestId('word-detail')
+      await expect(detail).toHaveAttribute('data-word-id', word.id)
+      await expect(detail).toHaveAttribute('data-mode', wide ? 'panel' : 'sheet')
+      await expect(detail.locator('a').first()).toBeVisible()
+      await page.waitForTimeout(300)
+      expect(
+        await page
+          .locator('link[rel~="prefetch"], link[rel~="preconnect"], link[rel~="dns-prefetch"], link[rel~="preload"]')
+          .count(),
+      ).toBe(0)
+      expect(await detail.locator('img, picture, iframe, video, audio').count()).toBe(0)
+      // 文書全体: a の href のほかに外のホストを指す URL が無い（a の ping・style の url(…) も）。詳細の中: 取りに行く要素
+      // （SVG の image・use・feImage・object・embed など）も置かない
+      const now = await page.evaluate(fetchingElements, { within: null, localHost: origin })
+      expect(now.filter((f) => !before.includes(f))).toEqual([])
+      expect(await page.evaluate(fetchingElements, { within: '[data-testid="word-detail"]', localHost: null })).toEqual([])
+      if (!wide) {
+        await page.keyboard.press('Escape')
+        await expect(detail).toHaveCount(0)
+      }
+    }
+    await page.waitForTimeout(500)
+    expect(outside).toEqual([])
+  })
+})
+
+test.describe('長い言葉（作り物の版・Firebase 無し）', { tag: ['@s'] }, () => {
   test(
-    '上限いっぱいの話題も、シートの中だけで下まで送れる（後ろのページは動かない・横にはみ出さない）',
+    '上限いっぱいの言葉も、シートの中だけで下まで送れる（後ろのページは動かない・横にはみ出さない）',
     { tag: ['@ios'] },
     async ({ page }) => {
-      const { newest } = await openForDetail(page)
-      const detail = await openDetail(page, newest.topics[FAKE_TOPIC_SCENES.maxLength - 1].id)
-      const body = page.locator('.modal.topic-sheet .modal-body')
+      const { month } = await openForDetail(page, { editions: { extras: ['longWord'] } })
+      const detail = await openDetail(page, month.scenes.extras!.longWord!)
+      const body = sheet(page).locator('.modal-body')
       const before = await page.evaluate(() => window.scrollY)
       await body.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
-      await expect(detail.locator('.topic-foot')).toBeInViewport()
+      await expect(detail.locator('.word-foot')).toBeInViewport()
       expect(await page.evaluate(() => window.scrollY)).toBe(before)
       await noHorizontalScroll(page)
       const [scroll, width] = await body.evaluate((el) => [el.scrollWidth, el.clientWidth])

@@ -2,7 +2,7 @@
 // アカウントで同期していた端末は確かめるまで始めない・エンジンの持ち主の知らせ（記録が無い → トップのまま同期の表示に理由・記録が戻ると
 // 始め直す／ほかのアカウント → ログインの画面へ）・タブの受け持ち（Web Locks・新しい版の画面に譲る・受け持たない画面は届いた状態を出す）・
 // 裏に回る時にすぐ送る・20分より長く裏にあった後に購読し直す・日付が変わったら端末の中の30日の外を消す・1日1回の手入れ・ログアウトの前に
-// 送る・最初の受け取りの後に欠けた話題を直接読む・エンジンの口がストアを通る・前のアカウントを読めない時は閉じる側に倒す・同期を始められ
+// 送る・最初の受け取りの後に欠けた言葉を直接読む・エンジンの口がストアを通る・前のアカウントを読めない時は閉じる側に倒す・同期を始められ
 // なかった時は「同期できません（理由）」にして始め直す・画面どうしの知らせ（BroadcastChannel）の配線。
 // Firebase・Firestore・持ち主の記録・同期のエンジンは仮の物（エンジンは作られた時の口を覚え、状態をテストが知らせる）、保存先とストアは本物
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -63,8 +63,10 @@ vi.mock('./owner', () => ({
     return h.answer
   },
 }))
+// データの形の版は本物（src/sync/appVersion.ts の DATA_MODEL）と同じ値にする（言葉の版で 3 に上げた。食い違うと、下のテストの
+// appModel の確かめで落ちる）
 vi.mock('./appModel', () => ({
-  DATA_MODEL: 2,
+  DATA_MODEL: 3,
   APP_VERSION: '0.1',
   watchAppModel: () => {
     h.modelWatches += 1
@@ -664,13 +666,13 @@ describe('エンジンの口がストアを通る（docs/SPEC.md の 7.8 の「�
     expect(useApp.getState().editions).toEqual([])
   })
 
-  it('最初の受け取りが終わったら、話題の欠けた版の欠けた話題をエンジンで直接読む', async () => {
+  it('最初の受け取りが終わったら、言葉の欠けた版の欠けた言葉をエンジンで直接読む', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 10, 15, 3, 0))
     await start(async (d) => {
       await d.setMeta('ownerSeen', 'uid-a')
       await d.applyRemote([
-        ...today.topics.slice(0, 19).map((t) => ({ table: 'topics' as const, id: t.id, record: t as unknown as AnyRecord })),
+        ...today.topics.slice(0, 4).map((t) => ({ table: 'topics' as const, id: t.id, record: t as unknown as AnyRecord })),
         { table: 'editions', id: today.edition.id, record: today.edition as unknown as AnyRecord },
       ])
     })
@@ -681,6 +683,6 @@ describe('エンジンの口がストアを通る（docs/SPEC.md の 7.8 の「�
     expect(e.fetched).toEqual([])
     e.emit({ phase: 'synced', downloaded: true })
     await vi.waitFor(() => expect(useApp.getState().opened.view?.kind).toBe('ready'))
-    expect(e.fetched).toEqual([[today.edition.order[19]]])
+    expect(e.fetched).toEqual([[today.edition.order[4]]])
   })
 })

@@ -1,7 +1,8 @@
 // 段階1の部品のつなぎ（docs/SPEC.md の 16.2 の 1〜4・16.3）。並んで作った部品（src/domain の名札・上限・30日の境、src/sync の codec・
 // batch・merge、src/db/persistence.ts、作り物の版 src/test/fixtures/fakeEditions.ts）を、同じ記録で通して確かめる。
 // - 作り物の版の記録は、codec の外側の文書にして戻すと同じ記録で、置き場・id の形・json の上限がルールと同じ（7.7）
-// - 作り物の版を端末に入れると、辞書の束は入らず、版の order の話題がそろい、訂正が話題で引ける（7.8 の「版と話題を受け取る」）
+// - 作り物の版を端末に入れると、辞書の束は入らず、版の order の言葉（1つの版は5語）がそろい、訂正が言葉で引ける（7.8 の「版と話題を
+//   受け取る」。表の名前は topics のまま）
 // - 端末の中で消す（expireBefore）・送る前の守り（nothingToSend）・クラウドで消す範囲（expiryDocIdBefore）が、同じ日付で切れる（7.8）
 // - 2台の既読・知ってる: 送信待ち → selectBatch・decideBatch → クラウド → もう1台の applyRemote（既定の合わせ方 = mergeRemote）で、
 //   両方の分が残る（7.8 の「既読・知ってるを送る・受け取る」）
@@ -13,10 +14,10 @@ import { editionIdOf, isExpirableDocId, isExpiredDocId, isRecordIdFor, termIdOf 
 import { expiryDocIdBefore, firstSyncSinceMs, jstStartOfDayMs, retentionBoundary } from '../domain/jst'
 import { isKnownTerm, pressKnownTerm, unpressKnownTerm } from '../domain/known'
 import { RECORD_LIMITS } from '../domain/limits'
-import { repairTopic } from '../domain/repair'
+import { repairWord } from '../domain/repair'
 import { CONNECTOR_DEVICE, EXPIRING_TABLES, isOneOf, type KnownTerm, type ReadMark, type RecordDoc } from '../domain/types'
 import { checkKnownTerm, checkReadMark } from '../domain/validate'
-import { FAKE_TOPIC_SCENES, fakeRecordsOf, makeFakeMonth } from '../test/fixtures/fakeEditions'
+import { fakeRecordsOf, makeFakeMonth } from '../test/fixtures/fakeEditions'
 import { FAKE_OUTLETS } from '../test/fixtures/fakeOutlets'
 import { SEND_LIMITS, decideBatch, nothingToSend, selectBatch } from './batch'
 import { decodeDoc, docIdOf, encodeDoc, placeOf, recordDocOf } from './codec'
@@ -110,7 +111,7 @@ describe('作り物の版 → codec（docs/SPEC.md の 7.7）', () => {
 })
 
 describe('作り物の版 → 端末（persistence。docs/SPEC.md の 7.8）', () => {
-  it('辞書の束は入れず、版の order の話題がそろい、訂正は話題で引ける。送信待ちには積まない。表示用の写しにもできる', async () => {
+  it('辞書の束は入れず、版の order の言葉がそろい、訂正は言葉で引ける。送信待ちには積まない。表示用の写しにもできる', async () => {
     const p = device()
     const docs = records.map(({ table, record }) => encodeDoc(table, record, { device: CONNECTOR_DEVICE, updated: 0 }))
     const written = await p.applyRemote(docs.map(changeOf), { cursor: { place: 'records', at: { s: 1, n: 0 } } })
@@ -124,28 +125,38 @@ describe('作り物の版 → 端末（persistence。docs/SPEC.md の 7.8）', (
     for (const fake of month.editions) {
       const got = await p.getTopics(fake.edition.order)
       expect(got).toEqual(fake.topics)
+      expect(fake.topics).toHaveLength(5)
       expect(await p.topicsOfEdition(fake.edition.id)).toHaveLength(fake.topics.length)
     }
-    // 続報の鎖は threadId で引ける
-    const [first] = month.scenes.chain
-    expect((await p.topicsOfThread(first)).map((t) => t.id).sort()).toEqual([...month.scenes.chain].sort())
-    // 訂正は話題ごと・版ごとに引ける（1つの話題に2つ）
+    // 言葉には続報の鎖が無い（Dexie の threadId の索引は空のまま残す。作り直しの設計の 2.9）
+    expect(await p.topicsOfThread(month.editions[0].topics[0].id)).toEqual([])
+    // 訂正は言葉ごと・版ごとに引ける（1つの言葉に2つ）
     const twice = month.scenes.corrections.twice
     expect(await p.correctionsOfTopic(twice)).toHaveLength(2)
     expect((await p.correctionsOfEdition(twice.slice(0, 13))).length).toBeGreaterThanOrEqual(2)
     expect(await p.listEditionFails()).toEqual(month.editionFails)
 
-    // 端末に入れた記録は、どれも表示用の写しにできる（作り物の社の一覧で。断る物を入れた話題・知らない値の話題も、捨てて出す・残して出す）
+    // 端末に入れた記録は、どれも表示用の写しにできる（作り物の社の一覧で）
+    for (const fake of month.editions) {
+      const shown = (await p.getTopics(fake.edition.order)).map((t) => repairWord(t, { outlets: FAKE_OUTLETS }))
+      expect(shown.map((s) => s.kind)).toEqual(fake.topics.map(() => 'ok'))
+    }
+    // 後の版のコネクタが作った言葉（知らない決まった値・知らない欄）も、端末には受け取ったまま入り、写しには知らない値を残して出す
     const newest = month.editions.at(-1)!
-    const shown = (await p.getTopics(newest.edition.order)).map((t) => repairTopic(t, { outlets: FAKE_OUTLETS }))
-    expect(shown.map((s) => s.kind)).toEqual(newest.topics.map(() => 'ok'))
-    const unknown = shown[FAKE_TOPIC_SCENES.newerValues - 1]
-    expect(unknown.kind === 'ok' && unknown.value.genre).toBe('novel')
+    const later = { ...newest.topics[0], kind: 'glossary', layout: 'future' }
+    await p.applyRemote([changeOf(encodeDoc('topics', later as never, { device: CONNECTOR_DEVICE, updated: 0 }))])
+    const [stored] = await p.getTopics([later.id])
+    expect(stored).toEqual(later)
+    const unknown = repairWord(stored, { outlets: FAKE_OUTLETS })
+    expect(unknown.kind === 'ok' && [unknown.value.kind, (unknown.value as unknown as typeof later).layout]).toEqual([
+      'glossary',
+      'future',
+    ])
   })
 })
 
 describe('30日の境（docs/SPEC.md の 7.8 の「30日で消す」・「端末の中で消す」）', () => {
-  it('端末の中で消す・送る前の守り・クラウドで消す範囲が同じ日付で切れる（訂正は話題と同じ日に消える）', async () => {
+  it('端末の中で消す・送る前の守り・クラウドで消す範囲が同じ日付で切れる（訂正は言葉と同じ日に消える）', async () => {
     const p = device()
     await p.applyRemote(
       records.map(({ table, record }) => changeOf(encodeDoc(table, record, { device: CONNECTOR_DEVICE, updated: 0 }))),
@@ -172,7 +183,7 @@ describe('30日の境（docs/SPEC.md の 7.8 の「30日で消す」・「端末
     }
     const removedIds = new Set(out.removed.map((c) => `${c.table}:${c.id}`))
     expect(out.removed.filter((c) => c.table === 'editions')).toHaveLength(10)
-    // 30日の境の外の話題の訂正は、話題と同じ日に消える
+    // 30日の境の外の言葉の訂正は、言葉と同じ日に消える
     const oldTopic = month.scenes.corrections.oldest
     expect(removedIds.has(`topics:${oldTopic}`)).toBe(true)
     expect(await p.correctionsOfTopic(oldTopic)).toEqual([])
@@ -192,7 +203,7 @@ describe('2台の既読・知ってる（docs/SPEC.md の 7.8 の「既読・知
   const t1 = `${editionId}-k3f9a2bq`
   const t2 = `${editionId}-m2n8c4d1`
 
-  it('PC で1本目、スマホで2本目を読み、スマホは版の一覧も見た → 両方の端末で両方とも既読・見た', async () => {
+  it('PC で1語目、スマホで2語目を読み、スマホは版の一覧も見た → 両方の端末で両方とも既読・見た', async () => {
     const cloud: Cloud = new Map()
     const pc = device()
     const phone = device()
@@ -218,11 +229,11 @@ describe('2台の既読・知ってる（docs/SPEC.md の 7.8 の「既読・知
     expect(await phone.outboxCount()).toBe(0)
   })
 
-  it('スマホで「知ってる」、電波の無い PC で古い話題から押して外す → PC が後で同期すれば「外した」。asOf は新しい方', async () => {
+  it('スマホで「知ってる」、電波の無い PC で古い言葉から押して外す → PC が後で同期すれば「外した」。asOf は新しい方', async () => {
     const cloud: Cloud = new Map()
     const phone = device()
     const pc = device()
-    const press = { termId: termIdOf('与党（日本）'), term: '与党' }
+    const press = { termId: termIdOf('〇〇税'), term: '〇〇税' }
     const onPhone = pressKnownTerm(null, { ...press, asOf: '2026-12' }, NOW)
     await phone.save(emptyUserRecords(), userRecordsOf([onPhone]))
     const pressedOnPc = pressKnownTerm(null, { ...press, asOf: '2026-11' }, NOW + 1)
@@ -237,7 +248,7 @@ describe('2台の既読・知ってる（docs/SPEC.md の 7.8 の「既読・知
 
     for (const p of [phone, pc]) {
       const k = (await p.loadUserRecords()).knownTerms[press.termId] as KnownTerm
-      expect(k).toMatchObject({ on: false, term: '与党', asOf: '2026-12' })
+      expect(k).toMatchObject({ on: false, term: '〇〇税', asOf: '2026-12' })
       expect(isKnownTerm(k, '2026-11')).toBe(false)
       expect(checkKnownTerm(k).errors).toEqual([])
       expect(await p.outboxCount()).toBe(0)

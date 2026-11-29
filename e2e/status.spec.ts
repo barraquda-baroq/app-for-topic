@@ -31,7 +31,7 @@ test.describe('トップの状態の1行', { tag: ['@s'] }, () => {
 
   test('枠の30分後から、版も印も無ければ「20:00版はまだ届いていません」（20:20 はまだ出さない）', async ({ page }) => {
     await openTop(page, '/', { now: '2026-11-15T20:20:00+09:00', editions: UNTIL_NOON })
-    await expect(page.getByTestId('top-card').first()).toBeVisible()
+    await expect(page.getByTestId('word-card').first()).toBeVisible()
     await expect(page.getByTestId('edition-status')).toHaveCount(0)
     await openTop(page, '/', { now: LATE, editions: UNTIL_NOON })
     const status = page.getByTestId('edition-status')
@@ -43,7 +43,7 @@ test.describe('トップの状態の1行', { tag: ['@s'] }, () => {
     page,
   }) => {
     await openTop(page, '/', { now: LATE, editions: UNTIL_NOON, sync: null })
-    await expect(page.getByTestId('top-card').first()).toBeVisible()
+    await expect(page.getByTestId('word-card').first()).toBeVisible()
     await expect(page.getByTestId('edition-status')).toHaveCount(0)
     await setSyncView(page, 'offline')
     await expect(page.getByTestId('edition-status')).toHaveCount(0)
@@ -53,7 +53,7 @@ test.describe('トップの状態の1行', { tag: ['@s'] }, () => {
     await expect(page.getByTestId('edition-status')).toHaveText('20:00版はまだ届いていません')
   })
 
-  test('いちばん新しい版の話題がそろうのを待っている時は「11/15（日）12:00版を受け取っています…」（前の版を出したまま）', async ({
+  test('いちばん新しい版の言葉がそろうのを待っている時は「11/15（日）12:00版を受け取っています…」（前の版を出したまま）', async ({
     page,
   }) => {
     await openTop(page, '/', { editions: { withholdNewest: 3 }, expect: 'shown' })

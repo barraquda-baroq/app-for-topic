@@ -6,7 +6,8 @@
 // docs/SPEC.md の 16.3 の「開発サーバー」）: topic-studio:test-editions も置くと、ログインした状態にした後に作り物の版を入れる
 // （値は '1' か、makeFakeMonth の作り方の JSON。例 '{"days":3,"seed":"fake-month"}'）。window.__ts.fakeSignIn({ editions: true }) も同じ。
 // 作り物の版（src/test/fixtures/fakeEditions.ts）は使う時にだけ読み込むので、公開するビルドには入らない。
-// 段階2で、見本と E2E の場面を作る作り方（extras・withholdNewest・onlyNewest）を足した（既定は今のまま。設計: 段階2の 5.3）
+// 段階2で、見本と E2E の場面を作る作り方（extras・withholdNewest・onlyNewest）を足した（既定は今のまま。設計: 段階2の 5.3）。
+// 言葉の版（作り直しの設計の 9.2 の W2）で、作り物の版は1つの版が5語になった（既定の3日分で版4つ・言葉20・作れなかった印1・訂正4）
 import type { AnyRecord, Change } from '../../db/persistence'
 import { latestSlotAt } from '../../domain/jst'
 import type { Slot } from '../../domain/types'
@@ -39,18 +40,21 @@ export interface TestEditionsOptions {
   until?: string
   /** until の日の最後の枠（until だけ渡した時は '20'） */
   untilSlot?: Slot
-  /** 足す場面（makeFakeMonth の extras。correctsEmphasis・failsNext・newerTopic・newerEdition。省くと何も足さない） */
+  /**
+   * 足す場面（makeFakeMonth の extras: failsNext・newerTopic・newerEdition・longWord・newerValues・connectorRejects。省くと何も足さない。
+   * longWord・newerValues・connectorRejects は、いちばん新しい版の order の後ろに言葉を足す（connectorRejects は2つ））
+   */
   extras?: FakeMonthExtra[]
   /**
-   * いちばん新しい版の話題のうち、order の後ろから n本を端末に入れない（版の話題がそろうのを待っている場面。版の記録は入れる。
-   * 20 なら話題を1本も入れない）
+   * いちばん新しい版の言葉のうち、order の後ろから n個を端末に入れない（版の言葉がそろうのを待っている場面。版の記録は入れる。
+   * 5 なら（extras で言葉を足さない時）言葉を1つも入れない）
    */
   withholdNewest?: number
-  /** いちばん新しい版の記録と話題だけを入れる（ほかの版・作れなかった印・訂正を入れない。出せる版が1つも無い場面に） */
+  /** いちばん新しい版の記録と言葉だけを入れる（ほかの版・作れなかった印・訂正を入れない。出せる版が1つも無い場面に） */
   onlyNewest?: boolean
 }
 
-/** 作り物の版を入れた結果（端末に入れた数・いちばん新しい版・場面の id） */
+/** 作り物の版を入れた結果（端末に入れた数（topics は言葉の数。表の名前のまま）・いちばん新しい版・場面の id） */
 export interface TestEditionsResult {
   editions: number
   topics: number
@@ -102,8 +106,8 @@ function whenStoreReady(): Promise<void> {
 /**
  * 作り物の版を端末（Dexie）に入れる（開発サーバーだけ）。同期のエンジンが受け取った時と同じ道（ストアの applyRemoteChanges →
  * src/db/persistence.ts の applyRemote）で入れるので、送信待ちには積まず、メモリの版の一覧にも当たる。辞書の束はアプリが受け取らない
- * ので入れない（7.3）。出典のリンクは作り物の社の一覧で決める（src/test/fixtures/fakeOutlets.ts）。入れ終えたら、トップ（いちばん新しい
- * 出せる版）を開き直して終わる
+ * ので入れない（7.3。言葉の台帳〔問J〕の W7 までは受け取らない）。出典のリンクは作り物の社の一覧で決める
+ * （src/test/fixtures/fakeOutlets.ts）。入れ終えたら、トップ（いちばん新しい出せる版）を開き直して終わる
  */
 export async function putFakeEditions(opts: TestEditionsOptions = {}): Promise<TestEditionsResult> {
   if (!import.meta.env.DEV) throw new Error('開発サーバーだけで使えます')
@@ -121,7 +125,7 @@ export async function putFakeEditions(opts: TestEditionsOptions = {}): Promise<T
     extras: opts.extras,
   })
   const newest = month.editions[month.editions.length - 1].edition
-  // 入れない話題（いちばん新しい版の order の後ろから n本）
+  // 入れない言葉（いちばん新しい版の order の後ろから n個）
   const n = typeof opts.withholdNewest === 'number' && Number.isFinite(opts.withholdNewest) ? Math.floor(opts.withholdNewest) : 0
   const withheld = new Set(n > 0 ? newest.order.slice(-Math.min(n, newest.order.length)) : [])
   const inNewest = (r: { table: string; record: { id: string } }) =>

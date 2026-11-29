@@ -406,7 +406,7 @@ describe('エンジン（メモリの中の Firestore で）', () => {
     expect(a.e.status).toMatchObject({ phase: 'synced', pending: 0 })
   })
 
-  it('初めての受け取り: 「知ってる」は全部、版・話題は − 32日から（30日の外は入れない）。位置・caughtUpAt を書き、firstSync を消す', async () => {
+  it('初めての受け取り: 「知ってる」は全部、版・言葉は − 32日から（30日の外は入れない）。位置・caughtUpAt を書き、firstSync を消す', async () => {
     const db = newDb()
     const month = makeFakeMonth({ until: UNTIL, days: 35, seed: 'engine-first' })
     seed(db, fakeRecordsOf(month))
@@ -423,7 +423,7 @@ describe('エンジン（メモリの中の Firestore で）', () => {
     expect(await a.p.getMeta('caughtUpAt')).toBe(NOW)
     const cursor = (await a.p.getMeta<{ records?: { s: number } }>('cursor'))?.records
     expect((cursor?.s ?? 0) * 1000).toBeGreaterThanOrEqual(firstSyncSinceMs(NOW) - 1000)
-    // 32日の窓より前の版・話題・辞書の束は読んでいない（読んだ数が窓の中の数ほど）
+    // 32日の窓より前の版・言葉・辞書の束は読んでいない（読んだ数が窓の中の数ほど）
     const since = firstSyncSinceMs(NOW)
     const inWindow = [...db.docs.entries()].filter(
       ([p, d]) =>
@@ -496,7 +496,7 @@ describe('エンジン（メモリの中の Firestore で）', () => {
     await waitFor(async () => (await a.p.outboxCount()) === 0, '送信待ち')
   })
 
-  it('欠けた話題を直接読む（クラウドに無ければ missing）', async () => {
+  it('欠けた言葉を直接読む（クラウドに無ければ missing）', async () => {
     const db = newDb()
     const fake = makeFakeEdition({ date: UNTIL, slot: '20', seed: 'engine-fetch' })
     seed(

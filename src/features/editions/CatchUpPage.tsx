@@ -16,10 +16,10 @@
 // testid catch-up-page の data-edition-ids（決めた追いつく版の id。新しい順・空白で区切る。決める前は無い）と aria-busy は、E2E と
 // 見本が「決め終えた」を待つための物（CSS では選ばない）。props・オブジェクトの鍵に know・markRead・markSeen を使わない（16.6 の 59）
 import { useCallback, useEffect, useState, type JSX } from 'react'
-import { catchUpTargets, loadCatchUp, markSeen, openEdition, threadsOf, useApp, type CatchUpEntry } from '../../store/appStore'
+import { catchUpTargets, loadCatchUp, markSeen, openEdition, useApp, type CatchUpEntry } from '../../store/appStore'
 import { useDocumentTitle } from '../../ui/hooks'
 import { AppHeader } from '../../ui/Layout'
-import { TopCard } from '../top/TopCard'
+import { WordCard } from '../top/WordCard'
 import { CATCH_UP_TEXTS, editionNameOfId } from '../top/texts'
 import { testIds } from '../top/testIds'
 import { useTopicSheet } from '../topic/sheets'
@@ -29,33 +29,8 @@ import './editions.css'
 /** 読み込む間の言葉（ほかの画面の読み込みと同じ） */
 export const LOADING_TEXT = '読み込み中…'
 
-const NO_IDS: ReadonlySet<string> = new Set()
-
-/**
- * 並べた話題のうち、同じ続報のつながりのもっと新しい話題が端末にある物（「続報あり」。読み終えるまでは空）。
- * 追いつきでは、つながりのいちばん新しい1本が今の版にある物は外してあるので、当たるのは、話題のそろわない版などにもっと新しい1本がある時
- */
-function useHasNewer(entries: readonly CatchUpEntry[] | null): ReadonlySet<string> {
-  const [found, setFound] = useState<{ of: readonly CatchUpEntry[]; ids: ReadonlySet<string> } | null>(null)
-  useEffect(() => {
-    if (!entries?.length) return
-    let alive = true
-    threadsOf(entries.map((e) => e.topic.threadId)).then(
-      (threads) => {
-        if (!alive) return
-        const ids = new Set<string>()
-        for (const { topic } of entries)
-          if ((threads[topic.threadId] ?? []).some((t) => t.editionId > topic.editionId)) ids.add(topic.id)
-        setFound({ of: entries, ids })
-      },
-      (e: unknown) => console.warn('続報のつながりを読めませんでした', e),
-    )
-    return () => {
-      alive = false
-    }
-  }, [entries])
-  return found && found.of === entries ? found.ids : NO_IDS
-}
+// 言葉の版の W3a で、続報（threadsOf・「続報あり」）を外し、カードを WordCard に差し替えた（消えた名前の差し替えだけ。文と並べ方の
+// 作り替え（一言で だけの行）は W3c）
 
 export function CatchUpPage(): JSX.Element {
   useDocumentTitle(CATCH_UP_TEXTS.title)
@@ -108,7 +83,6 @@ export function CatchUpPage(): JSX.Element {
     }
   }, [targets])
 
-  const hasNewer = useHasNewer(entries)
   // 列の無い画面なので、L でも真ん中の小さな画面（side は null）
   const onOpen = useCallback((topicId: string) => openTopic(topicId, { side: null }), [openTopic])
   const busy = targets === null ? !(followed && !followReady) : entries === null
@@ -130,13 +104,12 @@ export function CatchUpPage(): JSX.Element {
         ) : entries?.length ? (
           <>
             <ol className="catch-up-list">
-              {entries.map(({ topic, edition, corrections }) => (
-                <li key={topic.id}>
-                  <TopCard
-                    topic={topic}
+              {entries.map(({ word, edition, corrections }) => (
+                <li key={word.id}>
+                  <WordCard
+                    word={word}
                     corrected={corrections.length > 0}
-                    read={reads[topic.editionId]?.topicIds.includes(topic.id) ?? false}
-                    hasNewer={hasNewer.has(topic.id)}
+                    read={reads[word.editionId]?.topicIds.includes(word.id) ?? false}
                     editionName={editionNameOfId(edition.id)}
                     onOpen={onOpen}
                   />

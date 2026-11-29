@@ -10,7 +10,7 @@ import { useToasts } from '../../store/uiStore'
 import { CHAIN_CORRECTION_TEXT, makeFakeMonth } from '../../test/fixtures/fakeEditions'
 import { FAKE_OUTLETS } from '../../test/fixtures/fakeOutlets'
 import { ClipButton } from './ClipButton'
-import { CLIP_TEXTS } from './detailTexts'
+import { CLIP_TEXTS } from './wordTexts'
 
 afterEach(() => {
   cleanup()

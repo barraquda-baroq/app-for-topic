@@ -1,8 +1,9 @@
-/* ===== 話題の詳細（docs/SPEC.md の 9. の「詳細」） =====
-   S・M の下からのシート・L の列に重ねるパネル・詳細の中の並び・用語の印と説明の箱・クリップの窓（src/features/topic）。
-   色は src/styles.css の変数だけを使い、強調の色（--emphasis）は .emph（src/styles.css）だけで使う（src/screensCss.test.ts）。
-   記事の字（本文・用語の説明・出典）は設定の字の大きさ（--read-size・--read-line・--read-title。<html data-text-size>）に従い、
-   頭の行・ボタン・下の細い字は従わない（360px の並びを崩さない。設計: 段階2の 1.18・3.4）。testid の印（data-*）は選ばない */
+/* ===== 言葉の詳細（docs/SPEC.md の 9. の「詳細」・作り直しの設計の 3.3） =====
+   S・M の下からのシート・L の右のパネル・詳細の中の並び（欄の印・いま世界では の AI の知識の文・AI の見方の枠・つながる言葉・出どころ4つ）・
+   言葉の印と箱（W3b で作り替える）・クリップの窓（src/features/topic）。
+   色は src/styles.css の変数だけを使い、強調の色（--emphasis）は使わない（言葉の版は強調を使わない。D24。.emph は src/styles.css に残る）。
+   記事の字（本文・つながる言葉・出典）は設定の字の大きさ（--read-size・--read-line・--read-title。<html data-text-size>）に従い、
+   頭の行・欄の印・ボタン・下の細い字は従わない（360px の並びを崩さない。設計: 段階2の 1.18・3.4）。testid の印（data-*）は選ばない */
 
 /* ----- シート（今の Modal。className topic-sheet）・パネル ----- */
 
@@ -11,16 +12,16 @@
   overscroll-behavior: contain;
 }
 
-/* シートの題（版の行「11/15（日）12:00版・国内・テクノロジー」。設計: 段階2の 1.9 の「短く、上に固定される」）は、L のパネルの題と同じ
-   15px にし、入らない時は句の切れ目で折る（開発。見本の見直しで分かった: 小さな画面の題の 17px のままだと 390px で2行になり、
-   「テクノロ／ジー」「事故・事／件」と語の中で切れていた） */
+/* シートの題（頭の行「11/15（日）12:00版・きょうの話題」。設計: 段階2の 1.9 の「短く、上に固定される」）は、L のパネルの題と同じ
+   15px にし、入らない時は句の切れ目で折る（開発。見本の見直しで分かった: 小さな画面の題の 17px のままだと 390px で2行になり、語の中で
+   切れていた） */
 .modal.topic-sheet .modal-head h2 {
   font-size: 15px;
   text-wrap: pretty;
   word-break: auto-phrase;
 }
 
-/* L の列に重ねるパネル（列の差し込み口 .panel-slot いっぱい。中だけをスクロールする） */
+/* L の右のパネル（差し込み口 .panel-slot いっぱい。中だけをスクロールする） */
 .topic-panel {
   display: flex;
   flex-direction: column;
@@ -41,12 +42,14 @@
   border-bottom: 1px solid var(--rule);
 }
 
+/* パネルの題（h2。シートの Modal の題と同じ段） */
 .topic-panel-title {
   flex: 1;
   min-width: 0;
   margin: 0;
   font-size: 15px;
   font-weight: 700;
+  line-height: inherit;
   overflow-wrap: anywhere;
 }
 
@@ -68,7 +71,7 @@
 }
 
 /* ----- 中身 ----- */
-.topic-detail {
+.word-detail {
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
@@ -78,37 +81,12 @@
   overflow-wrap: anywhere;
 }
 
-.topic-detail p {
+.word-detail p {
   margin: 0;
 }
 
-/* 頭の行（重大・続報。小さな字。設計: 段階2の 1.17） */
-.topic-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-muted);
-}
-
-/* 重大印の札（太字・1px の枠・字の色。オレンジは使わない。色に頼らない。■3 の A） */
-.topic-major {
-  padding: 0 6px;
-  border: 1px solid var(--major-line);
-  border-radius: 4px;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.topic-tag {
-  font-weight: 600;
-}
-
-/* 訂正の箱（見出しの上。--surface-3 の地・左に 3px の --border-strong。強調なし。■4 の A） */
-.topic-corrections {
+/* 訂正の箱（見出しの上。--correction-ground の地・左に 3px の --correction-line。強調なし。■4 の A） */
+.word-corrections {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
@@ -119,87 +97,62 @@
   color: var(--text);
 }
 
-.topic-title {
-  font-size: var(--read-title);
-  line-height: 1.4;
-  text-wrap: pretty;
-  word-break: auto-phrase;
-}
-
-.topic-title:focus {
-  outline: none;
-}
-
-/* CC BY の出典（Global Voices）の話題の頭の1行と元記事へのリンク（見出しの下。段階3の設計の 3.4 の 3.。Global Voices の帰属の決まり） */
-.topic-credit-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--sp-2) var(--sp-3);
-  border-left: 2px solid var(--border-strong);
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text-muted);
-}
-
-.topic-credit-head-text,
-.topic-credit-head p.topic-credit-head-link {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.topic-credit-head-link .icon {
-  margin-left: 2px;
-  vertical-align: -1px;
-  color: inherit;
-}
-
-@media (max-width: 899px), (pointer: coarse) {
-  a.topic-credit-head-link {
-    display: flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
-}
-
-/* 結論（ラベルの札・速報・未確認・補足） */
-.topic-conclusion {
+/* 見出し（ことば・読み・［知ってる］）と「前にも取り上げました」 */
+.word-head {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
 }
 
-.topic-conclusion-labels {
+.word-head-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.word-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--read-title);
+  line-height: 1.4;
+}
+
+.word-title:focus {
+  outline: none;
+}
+
+.word-title-reading {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.word-prev {
   font-size: 13px;
   line-height: 1.5;
+  color: var(--text-muted);
 }
 
-/* 小さな字の札（枠だけ・グレー。結論ラベル・当事者の立場） */
-.topic-label {
-  padding: 0 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  color: var(--text-muted);
+/* 説明の時点（「2026年11月時点」。見出しの横と、つながる言葉の行の後ろ。D26） */
+.word-asof,
+.word-related-asof {
   font-size: 12px;
-  line-height: 1.6;
-  white-space: nowrap;
-}
-
-.topic-breaking {
-  font-weight: 700;
-  color: var(--text);
-}
-
-.topic-conclusion-note {
   color: var(--text-muted);
 }
 
-/* 区切り（だから何？・当事者・見解・経緯・用語・出典） */
-.topic-section {
+.word-one-line {
+  font-weight: 700;
+  text-wrap: pretty;
+  word-break: auto-phrase;
+}
+
+/* 欄（どういうもの？・なぜ大事？・いま世界では・AI の見方・つながる言葉・出どころ） */
+.word-field {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
@@ -207,80 +160,137 @@
   border-top: 1px solid var(--rule);
 }
 
-.topic-section-head {
+.word-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0;
   font-size: 14px;
   line-height: 1.5;
   color: var(--text-muted);
 }
 
-.topic-sub {
-  margin-top: var(--sp-1);
+/* 欄の印（資料で確かめた／一部を資料で確かめた／AI の知識（…ごろまで）。色に頼らず字で言う。AI の知識は破線の枠で見分ける） */
+.word-basis {
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.word-basis.is-sources {
+  color: var(--text);
+}
+
+.word-basis.is-ai {
+  border-style: dashed;
+}
+
+/* 欄の中の小見出し（h5。出どころ4つ・どこで分かれるか・それぞれの向きへ進むと） */
+.word-sub {
+  margin: 0;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.5;
   color: var(--text-muted);
 }
 
-.topic-detail .topic-none {
-  color: var(--text-muted);
-}
-
-.topic-so-what {
+/* いま世界では: 出典つきの文はふつうの段落、AI の知識の文は地の色と左の線で分ける（前置きは決まった文。作り直しの設計の 3.3 の 7） */
+.word-now {
   display: flex;
   flex-direction: column;
+  gap: var(--sp-2);
 }
 
-/* 決まった注記（当事者の見出しの文・AI のジャンルの注記・共通の注記） */
-.topic-note {
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text-muted);
+.word-now-part.is-ai {
+  padding: var(--sp-1) var(--sp-3);
+  border-left: 3px solid var(--border-strong);
+  background: var(--surface-2);
 }
 
-.topic-follow-up-head {
+.word-ai-prefix {
   font-weight: 700;
+  color: var(--text-muted);
 }
 
-.topic-axis {
+.word-now-part.is-point {
+  color: var(--text-muted);
+}
+
+/* 出典の番号（［1］。説明の裏付けの番号と同じ。押す所ではない） */
+.word-ref {
+  margin-left: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* AI の見方の枠（事実の欄と見た目で分ける: 枠と地の色。見出しの印・利害の断り・結びの文も枠の中） */
+.word-field.word-view {
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.word-view-head,
+.word-view-closing {
   font-size: 13px;
   line-height: 1.6;
   color: var(--text-muted);
 }
 
-.topic-list {
+.word-view-closing {
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--rule);
+}
+
+/* 利害の断り（AI の見方の頭。view の無い言葉は同じ所に、枠なしで） */
+.word-interests {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.word-interest {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.word-stances,
+.word-paths {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
-.topic-stakeholder {
+.word-stance,
+.word-split,
+.word-path {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.topic-stakeholder-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-.topic-stakeholder-name {
+.word-stance-name,
+.word-path-name {
   font-weight: 700;
 }
 
-.topic-stance-note,
-.topic-reason {
-  font-size: 13px;
+.word-path-label {
+  font-weight: 700;
   color: var(--text-muted);
 }
 
-/* 経緯（書いた順。日付は記事に書かれたまま。null は文だけ） */
-.topic-timeline {
+/* つながる言葉（1行に1語。右に［知ってる］か「知ってる」の印） */
+.word-related-list {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
@@ -289,66 +299,50 @@
   list-style: none;
 }
 
-.topic-when {
-  margin-right: var(--sp-2);
-  font-size: 13px;
-  color: var(--text-muted);
+.word-related {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
 }
 
-/* 前の話題・続報へのリンク（シートの中身を替える。指で押せる高さ） */
-.topic-thread-link {
-  display: flex;
-  align-items: center;
-  min-height: var(--tap);
+.word-related-text {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+
+.word-related-term {
+  font-weight: 700;
+}
+
+/* 押せる語（W3b が onPressRelated を渡した時。字のリンクの見た目） */
+.word-related-term.is-button {
+  margin: 0;
   padding: 0;
   border: 0;
   background: none;
   color: var(--accent);
   font: inherit;
+  font-weight: 700;
   text-align: left;
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
 }
 
-/* 確かめられなかった点（たたむ） */
-.topic-unverified summary {
-  display: flex;
-  align-items: center;
-  min-height: var(--tap);
-  color: var(--text-muted);
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.topic-unverified .topic-list {
-  gap: var(--sp-1);
-  padding-left: var(--sp-4);
-  font-size: 14px;
+.word-related-line {
   color: var(--text-muted);
 }
 
-/* 用語の一覧 */
-.topic-term {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-}
-
-.topic-term-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-2);
-}
-
-.topic-term-name {
-  font-weight: 700;
-}
-
-.term-asof {
+/* 開いた時に知ってるだった語の印（押す所ではない） */
+.term-known-mark {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   font-size: 12px;
+  line-height: 1.8;
   color: var(--text-muted);
 }
 
@@ -362,7 +356,131 @@
   color: var(--text-muted);
 }
 
-/* 本文の中の用語の印（■2 の A: 語の下に細い点線。ボタンの見た目は消し、字は本文のまま。押すと段落の下に説明の箱） */
+/* 出どころ4つ（きっかけ・道しるべ・探す・裏付け。小さめの字。リンクは文字だけ・アイコンは線の絵だけ） */
+.word-origins {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.word-origin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.word-origin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.word-search-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+}
+
+.word-note,
+.word-basis-summary {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+/* 道しるべの横のホスト名（文字だけ。社名を装ったリンクに気づけるように） */
+.origin-host {
+  margin-left: var(--sp-2);
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.out-link .icon {
+  margin-left: 2px;
+  vertical-align: -1px;
+  color: inherit;
+}
+
+/* 指で操作する端末と S・M では、出どころのリンクの押せる所を 34px 以上にする（docs/SPEC.md の 14.5・設計: 段階2の 3.4）。字とアイコンは
+   中の span（.out-link-label）にまとめてあるので、アイコンは字の後に並ぶまま */
+@media (max-width: 899px), (pointer: coarse) {
+  .out-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}
+
+/* 説明の裏付けの出典（番号つき。リンクは新しいタブ。リンクにしない URL は文で、選べる） */
+.word-sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.word-source {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.word-source-num {
+  flex: none;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.word-source-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.word-source-meta {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.word-url {
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* 出典の表示の文（「出典：…を加工して作成（加工: …）」。小さな字の選べる文で、中の URL はリンクにしない。段階3の設計の 3.4 の 3.） */
+.word-credit {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* 下の細い字（照合の件数・書いた AI） */
+.word-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+/* ----- 言葉の印と箱（段階2の用語の印と説明の箱のまま。W3b で作り替える） ----- */
+
+/* 本文の中の言葉の印（■2 の A: 語の下に細い点線。ボタンの見た目は消し、字は本文のまま） */
 .term-mark {
   display: inline;
   margin: 0;
@@ -409,60 +527,8 @@
   font-weight: 700;
 }
 
-/* 出典（リンクは新しいタブ。リンクにしない URL は文で、選べる。段階3で見出しを「元記事」から「出典」に替えた） */
-.topic-source {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.topic-source-link .icon {
-  margin-left: 2px;
-  vertical-align: -1px;
-  color: inherit;
-}
-
-/* 指で操作する端末と S・M では、出典のリンクの押せる所を 34px 以上にする（docs/SPEC.md の 14.5・設計: 段階2の 3.4。1行の名前は
-   本文の行の高さ 28px しかなく、すぐ下の日時の行に指がかかった。段階2の点検で足した）。名前とアイコンは中の span（.topic-source-label）に
-   まとめてあるので、アイコンは名前の後に並ぶまま */
-@media (max-width: 899px), (pointer: coarse) {
-  .topic-source-link {
-    display: flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
-}
-
-.topic-source-meta {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.topic-url {
-  font-size: 13px;
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-/* 出典の表示の文（「出典：…を加工して作成（加工: …）」。小さな字の選べる文で、中の URL はリンクにしない。段階3の設計の 3.4 の 3.） */
-.topic-credit {
+.term-asof {
   font-size: 12px;
-  line-height: 1.6;
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-/* 下の細い字（照合の件数・順位の理由・書いた AI） */
-.topic-foot {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--rule);
-  font-size: 12px;
-  line-height: 1.6;
   color: var(--text-muted);
 }
 

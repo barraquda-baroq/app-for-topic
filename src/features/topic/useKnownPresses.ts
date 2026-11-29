@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isKnownTerm, newerAsOf } from '../../domain/known'
 import { flushNow, isKnown, know, type ShownUserRecords } from '../../store/appStore'
 import { notifyError } from '../../store/uiStore'
-import { KNOWN_TEXTS } from './detailTexts'
+import { KNOWN_TEXTS } from './wordTexts'
 
 /** 押した語（written = もう書いた。書いた後は取り消せない） */
 export interface PressedTerm {

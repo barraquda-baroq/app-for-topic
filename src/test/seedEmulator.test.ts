@@ -1,6 +1,7 @@
 // エミュレーターに入れる道具の中身（src/test/seedEmulator.ts。docs/SPEC.md の 16.3 の「エミュレーターに入れる」）: コネクタと同じ外側の
-// 文書になる・updated は作った時刻（過去）・32日より前の物も混ざる・今より後の updated を書かない・同じ種から同じ物。書く所は
-// 管理者の道具（src/test/emulatorAdmin.ts）を差し替えて確かめる（エミュレーターに書く流れは e2e/data.sync.spec.ts）
+// 文書になる・updated は作った時刻（過去）・並びは作った時刻の順で、同じ時刻なら言葉 → 辞書の束 → 版・32日より前の物も混ざる・今より後の
+// updated を書かない・同じ種から同じ物。1つの版は言葉5つ。書く所は管理者の道具（src/test/emulatorAdmin.ts）を差し替えて確かめる
+// （エミュレーターに書く流れは e2e/data.sync.spec.ts）
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stableStringify } from '../domain/equal'
 import { editionIdOf } from '../domain/ids'
@@ -51,7 +52,7 @@ describe('入れる物（seedPlan）', () => {
     expect(plan.newestEditionId).toBe(editionIdOf('2026-11-15', '12'))
     // 35日 × 2枠 − 今日の 20:00版 − 作れなかった枠
     expect(plan.counts.editions).toBe(35 * 2 - 1 - 1)
-    expect(plan.counts.topics).toBe(plan.counts.editions * 20)
+    expect(plan.counts.topics).toBe(plan.counts.editions * 5)
     expect(plan.counts.termPacks).toBe(plan.counts.editions)
     expect(plan.counts.editionFails).toBe(1)
     expect(plan.counts.corrections).toBe(4)
@@ -102,6 +103,18 @@ describe('入れる物（seedPlan）', () => {
     expect(Math.max(...times)).toBeLessThan(NOW)
   })
 
+  it('版ごとに、言葉 → 辞書の束 → 版の順（辞書の束は版と同じ時刻で、版の直前。作り直しの設計の 2.7・4.3）', () => {
+    for (const { edition, termPack, topics } of plan.month.editions) {
+      const at = (id: string) => docs.findIndex((d) => d.id === id)
+      const pack = at(termPack.id)
+      const ed = docs.findIndex((d) => d.table === 'editions' && d.id === edition.id)
+      expect(docs[pack].table).toBe('termPacks')
+      expect(docs[pack].updated?.getTime()).toBe(edition.createdAt)
+      expect(ed).toBe(pack + 1)
+      for (const t of topics) expect(at(t.id)).toBeLessThan(pack)
+    }
+  })
+
   it('32日より前の物（新しい端末が受け取らない物）と、30日の境の外の物も混ざる', () => {
     const since = firstSyncSinceMs(NOW)
     expect(plan.beforeFirstSync).toBe(docs.filter((d) => d.updated!.getTime() < since).length)
@@ -112,7 +125,7 @@ describe('入れる物（seedPlan）', () => {
     expect(plan.month.editions.some((e) => e.edition.createdAt < since)).toBe(true)
   })
 
-  it('同じ種からは同じ物。種が違えば別の話題', () => {
+  it('同じ種からは同じ物。種が違えば別の言葉', () => {
     expect(seedPlan({ nowMs: NOW }).docs).toEqual(plan.docs)
     const other = seedPlan({ nowMs: NOW, seed: 'other' })
     expect(other.docs.records.find((d) => d.table === 'topics')?.id).not.toBe(docs.find((d) => d.table === 'topics')?.id)
@@ -130,15 +143,16 @@ describe('入れる物（seedPlan）', () => {
 
   it('今より後の updated になる時は、書く前に断る', () => {
     expect(() => seedPlan({ nowMs: NOW, days: 3, until: '2026-11-15', untilSlot: '20' })).toThrow(RangeError)
-    // 12:00版の訂正は版の 85分後まで足すので、14:30 でもその日の 12:00版は入れられる
+    // 12:00版の訂正は枠の時刻の 85分後まで足すので、14:30 でもその日の 12:00版は入れられる
     expect(() => seedPlan({ nowMs: NOW, days: 3, until: '2026-11-15', untilSlot: '12' })).not.toThrow()
     expect(() => seedPlan({ nowMs: Date.UTC(2026, 10, 15, 3, 30), days: 3, until: '2026-11-15', untilSlot: '12' })).toThrow(
       /今より後/,
     )
   })
 
-  it('日数が3より少ないと断る（続報の鎖に3日要る）', () => {
+  it('日数が3より少ない・作り物の名前が足りない日数は断る（作り物の場面がそろう最も短い日数は3日）', () => {
     expect(() => seedPlan({ nowMs: NOW, days: 2 })).toThrow(RangeError)
+    expect(() => seedPlan({ nowMs: NOW, days: 725 })).toThrow(RangeError)
   })
 })
 

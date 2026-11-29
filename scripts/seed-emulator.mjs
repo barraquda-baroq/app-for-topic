@@ -8,7 +8,7 @@
 // 中身は src/test/seedEmulator.ts（作り物の版は src/test/fixtures/fakeEditions.ts）。TypeScript のファイルは、vite の runnerImport で
 // 読み込む（vite.config.ts と同じ解き方で、拡張子の無い import も読める。ほかの道具を足さずに済む。設定ファイルは読まない）。
 // オプション:
-//   --days N         何日分か（3以上。既定 35）
+//   --days N         何日分か（3〜366。既定 35。1つの版は言葉5つ）
 //   --sub NAME       書く先の、エミュレーターの仮の Google アカウント（既定 dev-author。無ければ作る。メールは NAME@example.com）。
 //                    開発サーバーの console で __ts.signInForTest('NAME') とすると、このアカウントでログインできる
 //   --uid UID        書く先のアカウントの uid（エミュレーターのログイン画面で作ったアカウント。開発サーバーの console の __ts.syncUid()）
@@ -58,7 +58,8 @@ export function parseArgs(argv) {
     else if (name === '--days') {
       const v = value()
       const n = Number(v)
-      // makeFakeMonth は3日以上（続報の鎖に3日要る）。1年を超える量は無料枠の見積もり（7.9）から外れるので断る
+      // makeFakeMonth は3日以上（作り物の場面（作れなかった枠・また話題に・30日の網）がそろう最も短い日数）。1年を超える量は無料枠の
+      // 見積もり（7.9）から外れるので断る
       if (!/^\d+$/.test(v) || n < 3 || n > 366) throw new Error(`--days は 3〜366 の整数にしてください（${v}）`)
       out.days = n
     } else if (name === '--sub') {
@@ -102,7 +103,7 @@ export function report(plan, uid, args) {
   const c = plan.counts
   const lines = [
     `作り物の版をエミュレーターに入れました（users/${uid}/records。updated は版の日時に合わせた過去の時刻）`,
-    `  版 ${n(c.editions)}・話題 ${n(c.topics)}・辞書の束 ${n(c.termPacks)}・作れなかった印 ${n(c.editionFails)}・訂正 ${n(c.corrections)}（合わせて ${n(plan.total)}件）`,
+    `  版 ${n(c.editions)}・言葉 ${n(c.topics)}・辞書の束 ${n(c.termPacks)}・作れなかった印 ${n(c.editionFails)}・訂正 ${n(c.corrections)}（合わせて ${n(plan.total)}件）`,
     `  いちばん新しい版: ${plan.newestEditionId}（${plan.until} の ${plan.untilSlot}:00版まで。種 ${args.seed}）`,
     `  初めての受け取りの窓（端末の時計 − 32日）より前: ${n(plan.beforeFirstSync)}件（新しい端末は受け取らない）`,
     `  版の日付が30日の境の外: ${n(plan.outsideRetention)}件（その日の最初の受け取りの後、30日の手入れで消える）`,

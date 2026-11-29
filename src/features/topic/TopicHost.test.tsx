@@ -1,17 +1,17 @@
-// 話題の詳細を出す所（docs/SPEC.md の 9. の「詳細」・14.5。設計: 段階2の 1.9・1.13・2.・4.1）: 履歴の state.sheet を見て、S・M は
-// 下からのシート、L は列の差し込み口があればその列に重ねるパネル・無ければ真ん中の小さな画面。開いた版の話題はすぐ、ほかの版の話題は
-// 端末から読んで出す（読めなければ閉じる）。開いた時に既読と見たを1回で書く。前の話題へのリンクは置き換え（履歴を増やさない）。
-// 読み込み直した後は、読めれば開き直し、読めなければ閉じる。［知ってる］は閉じた時に書き、［取り消す］は書かない（前が on: true の
-// 古い asOf の語でも、記録は押す前のまま）。ページが裏になると書き、その後は［取り消す］を出さない。クリップは何も記録しない。
+// 言葉の詳細を出す所（docs/SPEC.md の 9. の「詳細」・14.5。設計: 段階2の 1.9・1.13・2.・4.1・作り直しの設計の 3.1〜3.3・3.6）: 履歴の
+// state.sheet を見て、S・M は下からのシート、L はトップの右の差し込み口があれば右のパネル（一覧は inert にしない）・無ければ真ん中の小さな画面。
+// 開いた版の言葉はすぐ、ほかの版の言葉は端末から読んで出す（読めなければ閉じる・新しい形の記録は知らせて閉じる）。開いた時に既読と見たを
+// 1回で書く。読み込み直した後は、読めれば開き直し、読めなければ閉じる。［知ってる］（見出しの語・つながる言葉の行）は閉じた時に書き、
+// ［取り消す］は書かない（前が on: true の古い asOf の語でも、記録は押す前のまま）。ページが裏になると書き、その後は［取り消す］を出さない。
+// 閉じずにほかの言葉へ替えると、前の言葉で押した語は次の言葉で「知ってる」の印。クリップは何も記録しない。
 // 端末の中の保存先（Dexie。fake-indexeddb）とストアは本物。作り物の版だけを使う（中身はすべて作り物）
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { JSX } from 'react'
 import { createMemoryRouter, RouterProvider, type InitialEntry } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPersistence, type AnyRecord, type Persistence } from '../../db/persistence'
-import { FAKE_TOPIC_SCENES, fakeRecordsOf, makeFakeMonth } from '../../test/fixtures/fakeEditions'
-import { FAKE_OUTLETS } from '../../test/fixtures/fakeOutlets'
-import { setTestWidth, TEST_WIDTHS } from '../../test/width'
+import { FIXED_TEXTS } from '../../domain/fixedTexts'
+import { editionIdOfRecordId } from '../../domain/ids'
 import {
   flushNow,
   getRawUserRecords,
@@ -23,18 +23,22 @@ import {
   useApp,
 } from '../../store/appStore'
 import { openTopicSheet, type SheetRouter } from '../../store/devActions'
-import { editionIdOfRecordId } from '../../domain/ids'
 import { markDraftClean, markDraftDirty } from '../../store/draftRegistry'
 import { installLeaveHandlers } from '../../store/lifecycle'
 import { useToasts } from '../../store/uiStore'
-import { DETAIL_TEXTS, KNOWN_TEXTS } from './detailTexts'
-import { PAGE_ID, PanelSlot, resetSheetsForTests, sheetOf, usePanelSlots } from './sheets'
-import { TopicHost } from './TopicHost'
+import { fakeRecordsOf, makeFakeMonth, type FakeMonth } from '../../test/fixtures/fakeEditions'
+import { FAKE_OUTLETS } from '../../test/fixtures/fakeOutlets'
+import { setTestWidth, TEST_WIDTHS } from '../../test/width'
+import { PAGE_ID, PanelSlot, resetSheetsForTests, sheetOf, usePanelSlots, type PanelSide } from './sheets'
+import { TopicHost, wordTitle } from './TopicHost'
+import { DETAIL_TEXTS, KNOWN_TEXTS, knownUndoLabel } from './wordTexts'
 
 /** 2026-11-15（日）14:10 日本時間（いちばん新しい版は 11/15 12:00版。その訂正の後） */
 const NOW = Date.parse('2026-11-15T14:10:00+09:00')
-const MONTH = makeFakeMonth({ until: '2026-11-15', untilSlot: '12', days: 3, seed: 'topic-host' })
+const MONTH = makeFakeMonth({ until: '2026-11-15', untilSlot: '12', days: 3, seed: 'topic-host', extras: ['newerTopic'] })
 const NEWEST = MONTH.editions[MONTH.editions.length - 1]
+/** 1つ前の版（11/14 20:00版） */
+const PREV = MONTH.editions[MONTH.editions.length - 2]
 
 let stores: Persistence[] = []
 
@@ -48,7 +52,7 @@ afterEach(() => {
   cleanup()
   resetStoreForTests()
   resetSheetsForTests()
-  usePanelSlots.setState({ jp: null, world: null })
+  usePanelSlots.setState({ right: null })
   useToasts.setState({ toasts: [] })
   for (const p of stores) p.close()
   stores = []
@@ -56,11 +60,11 @@ afterEach(() => {
 })
 
 /** 作り物の版を受け取った物として端末に入れ、ストアを始めてトップ（いちばん新しい出せる版）を開く */
-async function startStore(): Promise<Persistence> {
+async function startStore(month: FakeMonth = MONTH): Promise<Persistence> {
   const p = createPersistence(`topic-host-${Math.random().toString(36).slice(2)}`)
   stores.push(p)
   await p.applyRemote(
-    fakeRecordsOf(MONTH)
+    fakeRecordsOf(month)
       .filter((r) => r.table !== 'termPacks')
       .map((r) => ({ table: r.table, id: r.record.id, record: r.record as unknown as AnyRecord })),
   )
@@ -70,26 +74,28 @@ async function startStore(): Promise<Persistence> {
   return p
 }
 
-/** 列（L のパネルを重ねる所）: 一覧と差し込み口 */
-function Column(): JSX.Element {
+/** L のトップの形: 一覧と、右の置き場の差し込み口（作り直しの設計の 3.2） */
+function TopLike(): JSX.Element {
   return (
-    <div data-testid="column" style={{ position: 'relative' }}>
-      <div data-testid="column-list">
+    <div data-testid="top-like">
+      <div data-testid="list">
         <button type="button">カード</button>
       </div>
-      <PanelSlot side="world" />
+      <div className="top-panel-lane">
+        <PanelSlot side="right" />
+      </div>
     </div>
   )
 }
 
-function renderHost(entries: InitialEntry[] = ['/'], { column = false }: { column?: boolean } = {}): SheetRouter {
+function renderHost(entries: InitialEntry[] = ['/'], { lane = false }: { lane?: boolean } = {}): SheetRouter {
   const router = createMemoryRouter(
     [
       {
         path: '*',
         element: (
           <>
-            {column ? <Column /> : null}
+            {lane ? <TopLike /> : null}
             <TopicHost />
           </>
         ),
@@ -101,82 +107,93 @@ function renderHost(entries: InitialEntry[] = ['/'], { column = false }: { colum
   return router as unknown as SheetRouter
 }
 
-async function open(router: SheetRouter, topicId: string, side: 'jp' | 'world' | null = null): Promise<HTMLElement> {
+async function open(router: SheetRouter, wordId: string, side: PanelSide | null = null): Promise<HTMLElement> {
   await act(async () => {
-    openTopicSheet(router, topicId, side)
+    openTopicSheet(router, wordId, side)
   })
-  return screen.findByTestId('topic-detail')
+  return screen.findByTestId('word-detail')
 }
 
-const topicIdAt = (rank: number) => NEWEST.topics[rank - 1].id
+const wordIdAt = (rank: number) => NEWEST.topics[rank - 1].id
+const detailId = () => screen.getByTestId('word-detail').getAttribute('data-word-id')
 
-describe('出し方と開け閉め（設計: 段階2の 1.9・2.）', () => {
-  it('S: 開いた版の話題は下からのシート（題は版の行・見出しへフォーカス・下の帯に［クリップ］）。［×］で閉じると1つ戻る', async () => {
+describe('出し方と開け閉め（設計: 段階2の 1.9・2.・作り直しの設計の 3.2）', () => {
+  it('S: 開いた版の言葉は下からのシート（題は版と種類・見出しへフォーカス・下の帯に［クリップ］）。［×］で閉じると1つ戻る', async () => {
     await startStore()
     const router = renderHost()
-    const id = topicIdAt(FAKE_TOPIC_SCENES.major)
+    const id = wordIdAt(1)
     const detail = await open(router, id)
     expect(detail.getAttribute('data-mode')).toBe('sheet')
     const sheet = detail.closest('.modal') as HTMLElement
     expect(sheet.classList.contains('topic-sheet')).toBe(true)
-    expect(within(sheet).getByRole('heading', { level: 2 }).textContent).toBe('11/15（日）12:00版・国内・テクノロジー')
+    expect(within(sheet).getByRole('heading', { level: 2 }).textContent).toBe('11/15（日）12:00版・きょうの話題')
     expect(document.activeElement).toBe(within(detail).getByRole('heading', { level: 3 }))
     expect(within(sheet.querySelector('.modal-foot') as HTMLElement).getByTestId('topic-clip')).toBeTruthy()
     fireEvent.click(within(sheet).getByTestId('modal-close'))
-    await waitFor(() => expect(screen.queryByTestId('topic-detail')).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId('word-detail')).toBeNull())
     expect(sheetOf(router.state.location.state)).toBeNull()
     expect(router.state.historyAction).toBe('POP')
   })
 
-  it('開いた時に、その話題を既読にし、その版を見たにする（1回で書く）', async () => {
+  it('題は「版・種類」（定番は「知っておきたい言葉」。読む間は版だけ）', () => {
+    expect(wordTitle(wordIdAt(4), { editionId: NEWEST.edition.id, kind: 'staple' })).toBe(
+      '11/15（日）12:00版・知っておきたい言葉',
+    )
+    expect(wordTitle(wordIdAt(4), null)).toBe('11/15（日）12:00版')
+    expect(wordTitle(wordIdAt(4), { editionId: NEWEST.edition.id, kind: 'season' })).toBe('11/15（日）12:00版')
+  })
+
+  it('開いた時に、その言葉を既読にし、その版を見たにする（1回で書く）', async () => {
     await startStore()
     const router = renderHost()
-    const id = topicIdAt(4)
+    const id = wordIdAt(4)
     await open(router, id)
     await waitFor(() => expect(useApp.getState().user.reads[NEWEST.edition.id]).toMatchObject({ topicIds: [id], seen: true }))
   })
 
-  it('L で差し込み口のある列の side なら、その列に重ねるパネル（重ねた列の一覧は inert）。Esc で閉じる', async () => {
+  it('L で右の差し込み口があれば右のパネル（一覧は inert にしない）。Esc で閉じる', async () => {
     setTestWidth(TEST_WIDTHS.L)
     await startStore()
-    const router = renderHost(['/'], { column: true })
-    const detail = await open(router, topicIdAt(FAKE_TOPIC_SCENES.major), 'world')
+    const router = renderHost(['/'], { lane: true })
+    const detail = await open(router, wordIdAt(1), 'right')
     expect(detail.getAttribute('data-mode')).toBe('panel')
-    expect(detail.closest('[data-testid="panel-slot"]')?.getAttribute('data-side')).toBe('world')
+    expect(detail.closest('[data-testid="panel-slot"]')?.getAttribute('data-side')).toBe('right')
     expect(document.querySelector('.modal')).toBeNull()
-    expect((screen.getByTestId('column-list') as HTMLElement).inert).toBe(true)
+    expect(screen.getByTestId('list').inert).toBeFalsy()
+    expect(screen.getByTestId('word-close')).toBeTruthy()
     fireEvent.keyDown(document.body, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByTestId('topic-detail')).toBeNull())
-    expect((screen.getByTestId('column-list') as HTMLElement).inert).toBe(false)
+    await waitFor(() => expect(screen.queryByTestId('word-detail')).toBeNull())
   })
 
-  it('L で差し込み口の無い side（null・出ていない列）は真ん中の小さな画面。S・M は差し込み口があってもシート', async () => {
+  it('L で side が null（差し込み口の無い画面）は真ん中の小さな画面。S・M は差し込み口があってもシート', async () => {
     setTestWidth(TEST_WIDTHS.L)
     await startStore()
-    const router = renderHost(['/'], { column: true })
-    const detail = await open(router, topicIdAt(2), 'jp')
+    const router = renderHost(['/'], { lane: true })
+    const detail = await open(router, wordIdAt(2), null)
     expect(detail.getAttribute('data-mode')).toBe('sheet')
     expect(detail.closest('.modal')).toBeTruthy()
     cleanup()
     setTestWidth(TEST_WIDTHS.M)
-    const r2 = renderHost(['/'], { column: true })
-    const d2 = await open(r2, topicIdAt(2), 'world')
+    const r2 = renderHost(['/'], { lane: true })
+    const d2 = await open(r2, wordIdAt(2), 'right')
     expect(d2.getAttribute('data-mode')).toBe('sheet')
   })
 
-  it('ほかの版の話題は端末から読む（読む間は「読み込み中…」）。読めない話題は開かずに閉じる', async () => {
+  it('ほかの版の言葉は端末から読む（訂正もその言葉の分）。読めない言葉は開かずに閉じる', async () => {
     await startStore()
     const router = renderHost()
-    const first = MONTH.scenes.chain[0]
-    const detail = await open(router, first)
-    expect(detail.getAttribute('data-topic-id')).toBe(first)
-    // 訂正もその話題の分を読む
+    const id = MONTH.scenes.corrections.once
+    expect(editionIdOfRecordId(id)).not.toBe(NEWEST.edition.id)
+    const detail = await open(router, id)
+    expect(detail.getAttribute('data-word-id')).toBe(id)
     expect(
       within(detail)
-        .getAllByTestId('topic-correction')
+        .getAllByTestId('word-correction')
         .map((e) => e.textContent),
-    ).toEqual(['訂正: 新しい橋の歩道の幅は 2メートルではなく 3メートルでした'])
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('11/13（金）12:00版・国内・経済')
+    ).toEqual(MONTH.corrections.filter((c) => c.topicId === id).map((c) => `訂正: ${c.text}`))
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(
+      /^11\/1[45]（.）\d\d:00版・(きょうの話題|知っておきたい言葉)$/,
+    )
     await act(async () => {
       router.navigate(-1)
     })
@@ -185,46 +202,43 @@ describe('出し方と開け閉め（設計: 段階2の 1.9・2.）', () => {
       openTopicSheet(router, missing, null)
     })
     await waitFor(() => expect(sheetOf(router.state.location.state)).toBeNull())
-    expect(screen.queryByTestId('topic-detail')).toBeNull()
+    expect(screen.queryByTestId('word-detail')).toBeNull()
+  })
+
+  it('新しい形の記録（v: 3）の言葉は「新しい形の記録（アプリを更新してください）」と知らせて閉じる', async () => {
+    await startStore()
+    const router = renderHost()
+    const id = MONTH.scenes.extras!.newerTopic!
+    await act(async () => {
+      openTopicSheet(router, id, null)
+    })
+    await waitFor(() => expect(sheetOf(router.state.location.state)).toBeNull())
+    expect(screen.queryByTestId('word-detail')).toBeNull()
+    expect(useToasts.getState().toasts.map((t) => t.message)).toEqual([FIXED_TEXTS.newerRecord])
   })
 
   // 端末の保存先が誤りを返す時（iPhone で裏から戻った直後の IndexedDB の接続切れなど）も、読めない時と同じく閉じる（設計: 段階2の 1.9）。
   // 拒否を受けないと「読み込み中…」のまま止まる
-  it('端末から話題を読めない（保存先が誤りを返す）時は、「読み込み中…」のまま止めずに閉じる', async () => {
+  it('端末から言葉を読めない（保存先が誤りを返す）時は、「読み込み中…」のまま止めずに閉じる', async () => {
     const p = await startStore()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       vi.spyOn(p, 'getTopics').mockRejectedValue(new Error('端末の保存先を読めません（作り物の誤り）'))
       const router = renderHost()
-      // ほかの版の話題（開いた版に無いので、端末から読む）
+      // ほかの版の言葉（開いた版に無いので、端末から読む）
       await act(async () => {
-        openTopicSheet(router, MONTH.scenes.chain[0], null)
+        openTopicSheet(router, PREV.topics[0].id, null)
       })
       await waitFor(() => expect(sheetOf(router.state.location.state)).toBeNull())
       expect(document.querySelector('.modal.topic-sheet')).toBeNull()
       expect(screen.queryByText(DETAIL_TEXTS.loading)).toBeNull()
-      expect(warn).toHaveBeenCalledWith('話題を端末から読めませんでした', expect.any(Error))
+      expect(warn).toHaveBeenCalledWith('言葉を端末から読めませんでした', expect.any(Error))
     } finally {
       warn.mockRestore()
     }
   })
 
-  it('続報のつながりを端末から読めない時は、本文を出したまま、つながりのリンクを出さない', async () => {
-    const p = await startStore()
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      vi.spyOn(p, 'topicsOfThread').mockRejectedValue(new Error('端末の保存先を読めません（作り物の誤り）'))
-      const router = renderHost()
-      const detail = await open(router, MONTH.scenes.chain[2])
-      await waitFor(() => expect(warn).toHaveBeenCalledWith('続報のつながりを端末から読めませんでした', expect.any(Error)))
-      expect(screen.getByTestId('topic-detail')).toBe(detail)
-      expect(within(detail).queryByRole('button', { name: /^前の話題:/ })).toBeNull()
-    } finally {
-      warn.mockRestore()
-    }
-  })
-
-  it('閉じた時に開いた所へ戻せない（フォーカスがどこにも無い）時は、同じ話題の見えているカードの見出しのボタンへ戻す', async () => {
+  it('閉じた時に開いた所へ戻せない（フォーカスがどこにも無い）時は、同じ言葉の見えているカードの見出しのボタンへ戻す', async () => {
     // jsdom は checkVisibility を持たないので、見えるかどうかを data-shown で決める（src/ui/Modal.test.tsx と同じ）
     const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'checkVisibility')
     Object.defineProperty(HTMLElement.prototype, 'checkVisibility', {
@@ -235,12 +249,12 @@ describe('出し方と開け閉め（設計: 段階2の 1.9・2.）', () => {
     })
     try {
       await startStore()
-      const id = topicIdAt(4)
-      // S・M のように同じ話題のカードが2つあり、1つ目は「既読 n件」に畳んでいて見えない
+      const id = wordIdAt(4)
+      // 同じ言葉のカードが追いつきの画面などで2つあり、1つ目は「既読 n件」に畳んでいて見えない
       const card = (shown: boolean, label: string) => (
-        <article data-testid="top-card" data-topic-id={id} data-shown={String(shown)}>
+        <article data-testid="word-card" data-word-id={id} data-shown={String(shown)}>
           <h3>
-            <button type="button" className="top-card-open">
+            <button type="button" className="word-card-open">
               {label}
             </button>
           </h3>
@@ -266,7 +280,7 @@ describe('出し方と開け閉め（設計: 段階2の 1.9・2.）', () => {
       ;(document.activeElement as HTMLElement | null)?.blur()
       await open(router as unknown as SheetRouter, id)
       fireEvent.click(screen.getByTestId('modal-close'))
-      await waitFor(() => expect(screen.queryByTestId('topic-detail')).toBeNull())
+      await waitFor(() => expect(screen.queryByTestId('word-detail')).toBeNull())
       await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '見えるカード' })))
     } finally {
       if (before) Object.defineProperty(HTMLElement.prototype, 'checkVisibility', before)
@@ -274,108 +288,79 @@ describe('出し方と開け閉め（設計: 段階2の 1.9・2.）', () => {
     }
   })
 
-  // 説明の箱が開いている時の Esc は、フォーカスが中身の外（シートの下の帯・パネルの頭の行の［クリップ］、本文の字を押した後の body）に
-  // あっても、箱だけを閉じて語のボタンへ戻す。次の Esc で詳細を閉じる（設計: 段階2の 1.12 の「Esc で閉じる」・2. の「先に箱だけを閉じて止める」）
-  it.each([
-    ['S のシート', 'S', null, 'clip'],
-    ['S のシート', 'S', null, 'body'],
-    ['L のパネル', 'L', 'world', 'clip'],
-    ['L のパネル', 'L', 'world', 'body'],
-  ] as const)(
-    '%s（幅 %s・差し込み口 %s）: 説明の箱が開いている時は、フォーカスが中身の外（%s）でも Esc で箱だけを閉じ、次の Esc で詳細を閉じる',
-    async (_name, width, side, where) => {
-      setTestWidth(TEST_WIDTHS[width])
-      await startStore()
-      const router = renderHost(['/'], { column: side !== null })
-      const detail = await open(router, topicIdAt(FAKE_TOPIC_SCENES.jpRulingParty), side)
-      expect(detail.getAttribute('data-mode')).toBe(side ? 'panel' : 'sheet')
-      const mark = within(detail).getAllByTestId('term-mark')[0]
-      fireEvent.click(mark)
-      expect(within(detail).getByTestId('term-note')).toBeTruthy()
-      if (where === 'clip') screen.getByTestId('topic-clip').focus()
-      else (document.activeElement as HTMLElement | null)?.blur()
-      expect(detail.contains(document.activeElement)).toBe(false)
-      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
-      expect(within(detail).queryByTestId('term-note')).toBeNull()
-      expect(screen.getByTestId('topic-detail')).toBe(detail)
-      expect(document.activeElement).toBe(mark)
-      expect(sheetOf(router.state.location.state)).not.toBeNull()
-      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
-      await waitFor(() => expect(screen.queryByTestId('topic-detail')).toBeNull())
-    },
-  )
-
-  it('前の話題へのリンクは、同じシートの中身を替える（置き換え。履歴を増やさない）', async () => {
+  it('もう開いている時に別の言葉を開くと、同じシートの中身を替える（置き換え。履歴を増やさない）', async () => {
     await startStore()
     const router = renderHost()
-    const [, second, third] = MONTH.scenes.chain
-    const detail = await open(router, third)
-    const prev = await within(detail).findByRole('button', { name: /^前の話題:/ })
-    fireEvent.click(prev)
-    await waitFor(() => expect(screen.getByTestId('topic-detail').getAttribute('data-topic-id')).toBe(second))
+    await open(router, wordIdAt(1))
+    await act(async () => {
+      openTopicSheet(router, wordIdAt(3), null)
+    })
+    await waitFor(() => expect(detailId()).toBe(wordIdAt(3)))
     expect(router.state.historyAction).toBe('REPLACE')
-    expect(sheetOf(router.state.location.state)?.id).toBe(second)
   })
 })
 
 describe('読み込み直した後（設計: 段階2の 2.）', () => {
-  it('前のページの state.sheet は、端末の中を読み終えて話題を読めれば開き直す（このページの印に替える）', async () => {
-    const id = topicIdAt(3)
+  it('前のページの state.sheet は、端末の中を読み終えて言葉を読めれば開き直す（このページの印に替える）', async () => {
+    const id = wordIdAt(3)
     const router = renderHost([{ pathname: '/', state: { sheet: { kind: 'topic', id, side: null }, sheetPage: 'old-page' } }])
-    expect(screen.queryByTestId('topic-detail')).toBeNull()
+    expect(screen.queryByTestId('word-detail')).toBeNull()
     await act(async () => {
       await startStore()
     })
-    expect((await screen.findByTestId('topic-detail')).getAttribute('data-topic-id')).toBe(id)
+    expect((await screen.findByTestId('word-detail')).getAttribute('data-word-id')).toBe(id)
     expect((router.state.location.state as { sheetPage?: string }).sheetPage).toBe(PAGE_ID)
   })
 
-  it('読めない話題（端末に無い）なら開かずに印を外す', async () => {
+  it('読めない言葉（端末に無い）なら開かずに印を外す', async () => {
     const id = `${NEWEST.edition.id}-zzzzzzzz`
     const router = renderHost([{ pathname: '/', state: { sheet: { kind: 'topic', id, side: null }, sheetPage: 'old-page' } }])
     await act(async () => {
       await startStore()
     })
     await waitFor(() => expect(sheetOf(router.state.location.state)).toBeNull())
-    expect(screen.queryByTestId('topic-detail')).toBeNull()
+    expect(screen.queryByTestId('word-detail')).toBeNull()
   })
 })
 
-describe('［知ってる］は閉じた時に書く（設計: 段階2の 1.13）', () => {
-  const topicId = topicIdAt(FAKE_TOPIC_SCENES.jpRulingParty)
+describe('［知ってる］は閉じた時に書く（設計: 段階2の 1.13・作り直しの設計の 3.6）', () => {
+  const word = NEWEST.topics[1]
+  /** 見出しの所 */
+  const head = () => screen.getByTestId('word-detail').querySelector('.word-head') as HTMLElement
+  /** つながる言葉の、その語の行 */
+  const rowOf = (termId: string) =>
+    screen.getByTestId('word-detail').querySelector(`[data-testid="word-related"][data-term-id="${termId}"]`) as HTMLElement
 
-  /** 一覧の、その語の行 */
-  const rowOf = (termId: string) => document.querySelector(`.topic-term[data-term-id="${termId}"]`) as HTMLElement
-
-  it('押しても書かず、閉じた時に書く。開き直すと一覧にも本文の印にも出ない', async () => {
+  it('見出しの［知ってる］は押しても書かず、閉じた時に書く。開き直すと「知ってる」の印（押す所ではない）', async () => {
     await startStore()
     const router = renderHost()
-    const detail = await open(router, topicId)
-    const termId = within(detail).getAllByTestId('term-mark')[0].getAttribute('data-term-id')!
-    fireEvent.click(within(rowOf(termId)).getByTestId('term-known'))
-    expect(rowOf(termId).textContent).toContain(KNOWN_TEXTS.pressed)
-    expect(useApp.getState().user.knownTerms[termId]).toBeUndefined()
+    await open(router, word.id)
+    fireEvent.click(within(head()).getByTestId('term-known'))
+    expect(head().textContent).toContain(KNOWN_TEXTS.pressed)
+    expect(useApp.getState().user.knownTerms[word.termId]).toBeUndefined()
     fireEvent.click(screen.getByTestId('modal-close'))
-    await waitFor(() => expect(screen.queryByTestId('topic-detail')).toBeNull())
-    expect(useApp.getState().user.knownTerms[termId]).toMatchObject({ on: true })
-    const again = await open(router, topicId)
-    expect(again.querySelector(`[data-testid="term-mark"][data-term-id="${termId}"]`)).toBeNull()
-    expect(rowOf(termId)).toBeNull()
+    await waitFor(() => expect(screen.queryByTestId('word-detail')).toBeNull())
+    expect(useApp.getState().user.knownTerms[word.termId]).toMatchObject({ on: true, term: word.word, asOf: word.asOf })
+    await open(router, word.id)
+    expect(head().querySelector('.term-known-mark')?.textContent).toBe(KNOWN_TEXTS.known)
+    expect(within(head()).queryByTestId('term-known')).toBeNull()
   })
 
-  it('［取り消す］は書かない（閉じても記録は押す前のまま）', async () => {
+  it('つながる言葉の行の［知ってる］は、その語の今の asOf（RelatedWord.asOf）で書く。［取り消す］は書かない', async () => {
     await startStore()
     const router = renderHost()
-    const detail = await open(router, topicId)
-    const termId = within(detail).getAllByTestId('term-mark')[0].getAttribute('data-term-id')!
-    fireEvent.click(within(rowOf(termId)).getByTestId('term-known'))
-    fireEvent.click(within(rowOf(termId)).getByRole('button', { name: KNOWN_TEXTS.undo }))
+    await open(router, word.id)
+    const [r0, r1] = word.related
+    fireEvent.click(within(rowOf(r0.termId)).getByTestId('term-known'))
+    fireEvent.click(within(rowOf(r1.termId)).getByTestId('term-known'))
+    fireEvent.click(within(rowOf(r1.termId)).getByRole('button', { name: knownUndoLabel(r1.term) }))
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByTestId('topic-detail')).toBeNull())
-    expect(useApp.getState().user.knownTerms[termId]).toBeUndefined()
+    await waitFor(() => expect(screen.queryByTestId('word-detail')).toBeNull())
+    expect(useApp.getState().user.knownTerms[r0.termId]).toMatchObject({ on: true, term: r0.term, asOf: r0.asOf })
+    expect(useApp.getState().user.knownTerms[r1.termId]).toBeUndefined()
   })
 
-  it('前が on: true（古い asOf）の時期で変わる語を新しい話題で押して取り消すと、記録は押す前のまま', async () => {
+  it('前が on: true（古い asOf）の時期で変わる語を新しい言葉で押して取り消すと、記録は押す前のまま', async () => {
     await startStore()
     const { termId, key, asOfBefore, asOfAfter } = MONTH.scenes.changingTerm
     expect(know({ termId, term: key, asOf: asOfBefore }).ok).toBe(true)
@@ -383,13 +368,14 @@ describe('［知ってる］は閉じた時に書く（設計: 段階2の 1.13�
     const before = getRawUserRecords().knownTerms[termId]
     expect(before).toMatchObject({ on: true, asOf: asOfBefore })
     const router = renderHost()
-    // いちばん新しい版の話題の説明は新しい（asOfAfter）ので、知ってるにしていても、もう一度出る
-    expect(NEWEST.topics[FAKE_TOPIC_SCENES.jpRulingParty - 1].terms.find((t) => t.termId === termId)?.asOf).toBe(asOfAfter)
-    await open(router, topicId)
-    fireEvent.click(within(rowOf(termId)).getByTestId('term-known'))
-    fireEvent.click(within(rowOf(termId)).getByRole('button', { name: KNOWN_TEXTS.undo }))
+    // いちばん新しい版の4位は、その語を見出しにして説明が新しい（asOfAfter）ので、知ってるにしていても、もう一度［知ってる］が出る
+    const changed = NEWEST.topics.find((t) => t.termId === termId)!
+    expect(changed.asOf).toBe(asOfAfter)
+    await open(router, changed.id)
+    fireEvent.click(within(head()).getByTestId('term-known'))
+    fireEvent.click(within(head()).getByRole('button', { name: knownUndoLabel(changed.word) }))
     fireEvent.click(screen.getByTestId('modal-close'))
-    await waitFor(() => expect(screen.queryByTestId('topic-detail')).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId('word-detail')).toBeNull())
     await flushNow()
     expect(getRawUserRecords().knownTerms[termId]).toEqual(before)
   })
@@ -397,19 +383,16 @@ describe('［知ってる］は閉じた時に書く（設計: 段階2の 1.13�
   it('ページが裏になると書き、その後は「知ってるにしました」だけ（［取り消す］を出さない）', async () => {
     await startStore()
     const router = renderHost()
-    const detail = await open(router, topicId)
-    const termId = within(detail).getAllByTestId('term-mark')[0].getAttribute('data-term-id')!
-    fireEvent.click(within(rowOf(termId)).getByTestId('term-known'))
+    await open(router, word.id)
+    fireEvent.click(within(head()).getByTestId('term-known'))
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'))
     })
     visibility.mockRestore()
-    expect(useApp.getState().user.knownTerms[termId]).toMatchObject({ on: true })
-    expect(rowOf(termId).textContent).toContain(KNOWN_TEXTS.pressed)
-    expect(within(rowOf(termId)).queryByRole('button', { name: KNOWN_TEXTS.undo })).toBeNull()
-    // 閉じるまで一覧に残る
-    expect(rowOf(termId)).toBeTruthy()
+    expect(useApp.getState().user.knownTerms[word.termId]).toMatchObject({ on: true })
+    expect(head().textContent).toContain(KNOWN_TEXTS.pressed)
+    expect(within(head()).queryByRole('button', { name: /取り消す/ })).toBeNull()
   })
 
   // iPhone の Safari はページを離れる時に visibilitychange を送らず pagehide だけの事がある（設計: 段階2の 1.13・8. の 17）。
@@ -419,13 +402,11 @@ describe('［知ってる］は閉じた時に書く（設計: 段階2の 1.13�
     installLeaveHandlers()
     await startStore()
     const router = renderHost()
-    const detail = await open(router, topicId)
-    const termId = within(detail).getAllByTestId('term-mark')[0].getAttribute('data-term-id')!
-    fireEvent.click(within(rowOf(termId)).getByTestId('term-known'))
-    // saveBeforeLeave がいちばん初めに呼ぶ下書きの反映の時に、ストアの記録を見る
+    await open(router, word.id)
+    fireEvent.click(within(head()).getByTestId('term-known'))
     const atLeave: (boolean | null)[] = []
     const key = Symbol('pagehide-test')
-    markDraftDirty(key, () => atLeave.push(useApp.getState().user.knownTerms[termId]?.on ?? null))
+    markDraftDirty(key, () => atLeave.push(useApp.getState().user.knownTerms[word.termId]?.on ?? null))
     try {
       act(() => {
         window.dispatchEvent(new Event('pagehide'))
@@ -434,93 +415,33 @@ describe('［知ってる］は閉じた時に書く（設計: 段階2の 1.13�
       markDraftClean(key)
     }
     expect(atLeave).toEqual([true])
-    expect(useApp.getState().user.knownTerms[termId]).toMatchObject({ on: true })
     await flushNow()
-    expect(getRawUserRecords().knownTerms[termId]).toMatchObject({ on: true })
-    expect(rowOf(termId).textContent).toContain(KNOWN_TEXTS.pressed)
-    expect(within(rowOf(termId)).queryByRole('button', { name: KNOWN_TEXTS.undo })).toBeNull()
+    expect(getRawUserRecords().knownTerms[word.termId]).toMatchObject({ on: true })
+    expect(within(head()).queryByRole('button', { name: /取り消す/ })).toBeNull()
   })
 
-  it('ほかの話題へ替わった時も書く', async () => {
-    await startStore()
-    const router = renderHost()
-    const third = MONTH.scenes.chain[2]
-    const detail = await open(router, third)
-    const termId = within(detail).getAllByTestId('term-known')[0].getAttribute('data-term-id')!
-    fireEvent.click(within(detail).getAllByTestId('term-known')[0])
-    fireEvent.click(await within(detail).findByRole('button', { name: /^前の話題:/ }))
-    await waitFor(() => expect(screen.getByTestId('topic-detail').getAttribute('data-topic-id')).toBe(MONTH.scenes.chain[1]))
-    expect(useApp.getState().user.knownTerms[termId]).toMatchObject({ on: true })
-  })
-
-  // 閉じずにほかの話題へ替えると、React は先に次の話題を描き、その後で前の話題の部品の後片付け（ここで書く）を動かす。次の話題が
-  // 描く時に決める「開いた時に知ってるだった語」に、前の話題で押してまだ書いていない語も数える（設計: 段階2の 1.13 の「次に開いた時から
-  // 出さない（本文の印も付けない）」・docs/SPEC.md の 5.8）
-  type FakeTopicOf = (typeof NEWEST.topics)[number]
-  /** a で押すと b でも「知ってる」になる語（b の説明の時点が a の時点以前）を持つ組（無ければ投げる） */
-  function sharedTermOf(pairs: [FakeTopicOf, FakeTopicOf][]): { a: string; b: string; termId: string } {
-    for (const [a, b] of pairs)
-      for (const t of a.terms) {
-        const bt = b.terms.find((x) => x.termId === t.termId)
-        if (bt && (bt.asOf == null || (t.asOf != null && bt.asOf <= t.asOf))) return { a: a.id, b: b.id, termId: t.termId }
-      }
-    throw new Error('同じ語を持つ話題の組がありません')
-  }
-  const termMarkOf = (termId: string) =>
-    screen.getByTestId('topic-detail').querySelector(`[data-testid="term-mark"][data-term-id="${termId}"]`)
-
-  it('L でパネルを閉じずに同じ版の別の話題を開くと、前の話題で押した語は一覧にも本文の印にも出ない（［取り消す］した語は出る）', async () => {
+  it('閉じずにほかの言葉へ替えた時も書き、次の言葉では前の言葉で押した語に「知ってる」の印（［取り消す］した語は［知ってる］のまま）', async () => {
     setTestWidth(TEST_WIDTHS.L)
     await startStore()
-    const jp = NEWEST.topics.filter((t) => t.region === 'jp')
-    const { a, b, termId } = sharedTermOf(
-      jp.flatMap((x) => jp.filter((y) => y !== x).map((y): [FakeTopicOf, FakeTopicOf] => [x, y])),
-    )
-    const router = renderHost(['/'], { column: true })
-    // 押す前の B には、その語が一覧に出る
-    expect((await open(router, b, 'world')).getAttribute('data-mode')).toBe('panel')
-    expect(rowOf(termId)).toBeTruthy()
-    // A で押して［取り消す］してから B へ替えると、書かないので B にはまだ出る
-    await open(router, a, 'world')
-    await waitFor(() => expect(screen.getByTestId('topic-detail').getAttribute('data-topic-id')).toBe(a))
-    fireEvent.click(within(rowOf(termId)).getByTestId('term-known'))
-    fireEvent.click(within(rowOf(termId)).getByRole('button', { name: KNOWN_TEXTS.undo }))
-    await open(router, b, 'world')
-    await waitFor(() => expect(screen.getByTestId('topic-detail').getAttribute('data-topic-id')).toBe(b))
-    expect(useApp.getState().user.knownTerms[termId]).toBeUndefined()
-    expect(rowOf(termId)).toBeTruthy()
-    // A で押したまま B へ替えると、A の分を書き、B の一覧にも本文の印にも出さない
-    await open(router, a, 'world')
-    await waitFor(() => expect(screen.getByTestId('topic-detail').getAttribute('data-topic-id')).toBe(a))
-    fireEvent.click(within(rowOf(termId)).getByTestId('term-known'))
-    await open(router, b, 'world')
-    await waitFor(() => expect(screen.getByTestId('topic-detail').getAttribute('data-topic-id')).toBe(b))
-    expect(router.state.historyAction).toBe('REPLACE')
-    expect(useApp.getState().user.knownTerms[termId]).toMatchObject({ on: true })
-    expect(rowOf(termId)).toBeNull()
-    expect(termMarkOf(termId)).toBeNull()
-  })
-
-  it('前の版を開いたまま、続報で押してから「前の話題」へ替えると、前の話題にその語を出さない', async () => {
-    await startStore()
-    const all = MONTH.editions.flatMap((e) => e.topics)
-    const chain = MONTH.scenes.chain.map((id) => all.find((t) => t.id === id)!)
-    const { a, b, termId } = sharedTermOf(chain.slice(1).map((t, i): [FakeTopicOf, FakeTopicOf] => [t, chain[i]]))
-    // 前の話題 B の版（前の版 #/e/{B の版}）を開いている。B は開いた版にあるので、替えた時にすぐ描く
+    const router = renderHost(['/'], { lane: true })
+    // 1位と前の版の1位は、同じ一般の語（株価など）をつながる言葉に持つ
+    const a = NEWEST.topics[0]
+    const b = PREV.topics[0]
+    const [shared, other] = a.related.filter((r) => b.related.some((x) => x.termId === r.termId))
+    expect(shared && other).toBeTruthy()
+    expect((await open(router, a.id, 'right')).getAttribute('data-mode')).toBe('panel')
+    fireEvent.click(within(rowOf(shared.termId)).getByTestId('term-known'))
+    fireEvent.click(within(rowOf(other.termId)).getByTestId('term-known'))
+    fireEvent.click(within(rowOf(other.termId)).getByRole('button', { name: knownUndoLabel(other.term) }))
     await act(async () => {
-      await openEdition(editionIdOfRecordId(b))
+      openTopicSheet(router, b.id, 'right')
     })
-    expect(useApp.getState().opened.view?.kind).toBe('ready')
-    const router = renderHost()
-    await open(router, a)
-    await waitFor(() => expect(screen.getByTestId('topic-detail').getAttribute('data-topic-id')).toBe(a))
-    await waitFor(() => expect(rowOf(termId)).toBeTruthy())
-    fireEvent.click(within(rowOf(termId)).getByTestId('term-known'))
-    fireEvent.click(await within(screen.getByTestId('topic-detail')).findByRole('button', { name: /^前の話題:/ }))
-    await waitFor(() => expect(screen.getByTestId('topic-detail').getAttribute('data-topic-id')).toBe(b))
-    expect(useApp.getState().user.knownTerms[termId]).toMatchObject({ on: true })
-    expect(rowOf(termId)).toBeNull()
-    expect(termMarkOf(termId)).toBeNull()
+    await waitFor(() => expect(detailId()).toBe(b.id))
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(useApp.getState().user.knownTerms[shared.termId]).toMatchObject({ on: true })
+    expect(rowOf(shared.termId).querySelector('.term-known-mark')?.textContent).toBe(KNOWN_TEXTS.known)
+    expect(within(rowOf(other.termId)).getByTestId('term-known')).toBeTruthy()
+    expect(useApp.getState().user.knownTerms[other.termId]).toBeUndefined()
   })
 })
 
@@ -528,7 +449,8 @@ describe('クリップは何も記録しない（docs/SPEC.md の 7.6）', () =>
   it('［クリップ］を押しても、ストアのアプリの記録も localStorage も変わらない', async () => {
     await startStore()
     const router = renderHost()
-    await open(router, topicIdAt(5))
+    // 5位は newerTopic の場面で新しい形の記録なので、4位で
+    await open(router, wordIdAt(4))
     await flushNow()
     const before = JSON.stringify(getRawUserRecords())
     const setItem = vi.spyOn(Storage.prototype, 'setItem')

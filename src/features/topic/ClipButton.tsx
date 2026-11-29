@@ -5,17 +5,17 @@
 // 何も記録しない（クリップした印・回数・時刻を残さない。端末にもストアにも書かない。7.6・D21）。
 // DS の browser.ts の copyText（失敗した時に execCommand に落ちる）は写さない（9. の「選んだ状態の窓」と違う）
 import { useEffect, useRef, useState, type JSX } from 'react'
-import { clipText, type ClipTopic } from '../../domain/clipText'
+import { clipText, type ClipWord } from '../../domain/clipText'
 import { topicOutlets } from '../../store/appStore'
 import { notify } from '../../store/uiStore'
 import { CopyIcon } from '../../ui/icons'
 import { testIds } from '../top/testIds'
 import { ClipDialog } from './ClipDialog'
-import { CLIP_TEXTS } from './detailTexts'
+import { CLIP_TEXTS } from './wordTexts'
 
 export interface ClipButtonProps {
-  /** 話題の表示用の写し（ShownTopic） */
-  topic: ClipTopic
+  /** 言葉の表示用の写し（ShownWord。prop の名前の作り替えは W3c） */
+  topic: ClipWord
   /** その話題の訂正（足した順） */
   corrections: readonly { text: string }[]
 }

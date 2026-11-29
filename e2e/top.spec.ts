@@ -1,14 +1,12 @@
-// トップの E2E（docs/SPEC.md の 9.。設計: 段階2の 1.3〜1.8・4.2）。Firebase 無しで、時刻を決め（2026-11-15（日）14:10）、テスト用のログインと
-// 作り物の版（e2e/helpers.ts の openTop）で開く。作り物の版はテストの側でも同じ作り方で作って比べる（中身はすべて作り物。docs/SPEC.md の 3.）。
-// - S・M: 総合が order の順に20本・ジャンルの区切り（知らないジャンルは総合だけ）・切り替えの列を押すとその区切りの見出しが列の下に来て
-//   aria-current（M も同じ1列）
-// - L: 国内と世界の列（それぞれ地域の話題が order の順）・国内の列の下の「そのほか」（新しい形の記録の話題）
-// - カードを押すと、今の行き先のまま履歴の state に詳細の印（sheet の id と side）が積まれる（詳細の中身は詳細の塊、つなぎは塊 6）
+// トップの E2E（docs/SPEC.md の 9.。設計: 段階2の 1.6〜1.8・4.2・作り直しの設計の 3.2）。Firebase 無しで、時刻を決め（2026-11-15（日）14:10）、
+// テスト用のログインと作り物の版（e2e/helpers.ts の openTop）で開く。作り物の版はテストの側でも同じ作り方で作って比べる（中身はすべて作り物。
+// docs/SPEC.md の 3.）。
+// - S・M・L とも1列の一覧: 種類ごとの区切り（きょうの話題の言葉・知っておきたい言葉。中は order の順）・また話題に・この版の選び方
+// - カードを押すと、今の行き先のまま履歴の state に詳細の印（sheet の id と side 'right'）が積まれる。L は右のパネルに出て、一覧と重ならない
 // - 既読は開発用のフック（window.__ts.markRead）で付け、その場では淡くするだけ。読み込み直すと「既読 n件」に沈み、開くと出る
 // - 見たにする: 同期の表示が受け取り中（downloading）の間は3秒たっても seen が付かず、落ち着いて（synced）から3秒で付く
 // - 追いつきの帯（seen で作った並び。最後に見た版の後が1版だけの並びでは出ない）・［×］で消える・［追いつく］の行き先が #/catch-up
 import { expect, test, type Page } from '@playwright/test'
-import { GENRE_VALUES } from '../src/domain/types'
 import { makeFakeMonth } from '../src/test/fixtures/fakeEditions'
 import { cardOf, collectDiagnosticsOnFailure, noHorizontalScroll, openTop, setSyncView, type ResolvedEditions } from './helpers'
 
@@ -21,11 +19,11 @@ function newestOf(editions: ResolvedEditions | null) {
   return { month, newest: month.editions[month.editions.length - 1] }
 }
 
-/** 区切り（data-section）の中の、畳んでいないカードの話題の id */
-function openCardIds(page: Page, section: string) {
+/** 種類の区切り（data-kind）の中のカードの言葉の id */
+function sectionIds(page: Page, kind: string) {
   return page
-    .locator(`[data-testid="top-section"][data-section="${section}"] > .top-cards [data-testid="top-card"]`)
-    .evaluateAll((els) => els.map((e) => e.getAttribute('data-topic-id')))
+    .locator(`[data-testid="word-section"][data-kind="${kind}"] [data-testid="word-card"]`)
+    .evaluateAll((els) => els.map((e) => e.getAttribute('data-word-id')))
 }
 
 /** 端末のストアの、その版の既読の記録（開発サーバーのモジュールをそのまま読むので、アプリと同じ物） */
@@ -45,118 +43,103 @@ function sheetInHistory(page: Page): Promise<unknown> {
   return page.evaluate(() => (window.history.state as { usr?: { sheet?: unknown } } | null)?.usr?.sheet ?? null)
 }
 
-test.describe('S・M: 総合とジャンルの区切り', { tag: ['@s', '@m'] }, () => {
-  test('総合が order の順に20本、その下にジャンルの区切り（知らないジャンルは総合だけ）。横にはみ出さない', async ({ page }) => {
+test.describe('1列の一覧（S・M）', { tag: ['@s', '@m'] }, () => {
+  test('きょうの話題の言葉 → 知っておきたい言葉（区切りの中は order の順）・また話題に・この版の選び方。横にはみ出さない', async ({
+    page,
+  }) => {
     const { editions } = await openTop(page)
     const { newest } = newestOf(editions)
-    const edition = page.getByTestId('top-edition')
-    await expect(edition).toHaveAttribute('data-layout', 'stack')
-    expect(await openCardIds(page, 'all')).toEqual(newest.edition.order)
-    await expect(page.locator('[data-testid="top-section"]')).toHaveCount(1 + GENRE_VALUES.length)
-    for (const g of GENRE_VALUES) {
-      expect(await openCardIds(page, g), g).toEqual(newest.topics.filter((t) => t.genre === g).map((t) => t.id))
-    }
-    const novel = newest.topics.find((t) => !(GENRE_VALUES as readonly string[]).includes(t.genre))!
-    await expect(page.locator(`[data-testid="top-card"][data-topic-id="${novel.id}"]`)).toHaveCount(1)
-    // 総合の頭は重大印のカード（見出し・要約・下の行）
-    const first = cardOf(page, newest.edition.order[0])
-    await expect(first).toHaveAttribute('data-major', 'true')
-    await expect(first.getByRole('button')).toHaveText(newest.topics[0].headline)
-    await expect(page.getByTestId('top-switcher-tab')).toHaveText([
-      '総合',
-      '政治',
-      '経済',
-      'テック',
-      'AI',
-      '事件',
-      'スポーツ',
-      'エンタメ',
+    await expect(page.getByTestId('word-section')).toHaveCount(2)
+    await expect(page.getByTestId('word-section').getByRole('heading', { level: 2 })).toHaveText([
+      'きょうの話題の言葉',
+      '知っておきたい言葉',
     ])
-    await expect(page.getByTestId('choice-note')).toBeVisible()
+    expect(await sectionIds(page, 'trend')).toEqual(newest.topics.filter((t) => t.kind === 'trend').map((t) => t.id))
+    expect(await sectionIds(page, 'staple')).toEqual(newest.topics.filter((t) => t.kind === 'staple').map((t) => t.id))
+    // カードは ことば・読み・一言で
+    const first = cardOf(page, newest.edition.order[0])
+    await expect(first.locator('.word-card-word')).toHaveText(newest.topics[0].word)
+    await expect(first.locator('.word-card-reading')).toHaveText(newest.topics[0].reading)
+    await expect(first.locator('.word-card-line')).toHaveText(newest.topics[0].oneLine)
+    // また話題に（いちばん新しい版に2行）とこの版の選び方
+    await expect(page.getByTestId('again-row')).toHaveCount(newest.edition.again.length)
+    await expect(page.getByTestId('choice-note')).toContainText('この版の選び方: 急上昇の語と発表')
+    await expect(page.getByTestId('choice-note')).toContainText('いま話題 3語・定番 2語を選びました')
+    await expect(page.getByTestId('panel-slot')).toHaveCount(0)
     await noHorizontalScroll(page)
     await page.setViewportSize({ width: 360, height: 760 })
     await noHorizontalScroll(page)
-    // 切り替えの列の8つが 360px に収まる（列の中で切れない）
-    const tabs = await page.getByTestId('top-switcher-tab').evaluateAll((els) =>
-      els.map((e) => {
-        const name = e.querySelector('.top-switcher-name') as HTMLElement
-        return name.scrollWidth <= name.clientWidth
-      }),
-    )
-    expect(tabs).toEqual(Array(8).fill(true))
   })
 
-  test('切り替えの列を押すと、その区切りの見出しが列のすぐ下に来て、押した物が今の区切り（aria-current）', async ({ page }) => {
-    await openTop(page)
-    const tab = page.getByTestId('top-switcher-tab').filter({ hasText: '経済' })
-    await tab.click()
-    await expect(tab).toHaveAttribute('aria-current', 'true')
-    await expect(page.locator('[data-testid="top-switcher-tab"][aria-current="true"]')).toHaveCount(1)
-    const heading = page.locator('[data-testid="top-section"][data-section="economy"] h2')
-    await expect(heading).toBeFocused()
-    // なめらかなスクロールが終わると、見出しの上の端が切り替えの列の下（＋12px）に来る
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() => {
-            const head = document
-              .querySelector('[data-testid="top-section"][data-section="economy"]')!
-              .getBoundingClientRect().top
-            const bar = document.querySelector('[data-testid="top-switcher"]')!.getBoundingClientRect().bottom
-            return Math.round(head - bar)
-          }),
-        { timeout: 5000 },
-      )
-      .toBe(12)
-    // 総合へ戻る
-    const all = page.getByTestId('top-switcher-tab').filter({ hasText: '総合' })
-    await all.click()
-    await expect(all).toHaveAttribute('aria-current', 'true')
-    await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 5000 }).toBeLessThan(200)
-  })
-
-  test('カードを押すと、今の行き先のまま履歴の state に詳細の印（side なし）が積まれる', async ({ page }) => {
+  test('カードを押すと、今の行き先のまま履歴の state に詳細の印（side は right）が積まれ、下からのシートが出る', async ({
+    page,
+  }) => {
     const { editions } = await openTop(page)
     const { newest } = newestOf(editions)
     const id = newest.edition.order[3]
     await cardOf(page, id).getByRole('button').click()
-    await expect.poll(() => sheetInHistory(page)).toEqual({ kind: 'topic', id, side: null })
+    await expect.poll(() => sheetInHistory(page)).toEqual({ kind: 'topic', id, side: 'right' })
     expect(await page.evaluate(() => window.location.hash)).toBe('#/')
+    await expect(page.getByTestId('word-detail')).toHaveAttribute('data-mode', 'sheet')
+  })
+
+  test('また話題に の前の言葉を出せる行の語を押すと、その言葉の詳細が開く', async ({ page }) => {
+    const { editions } = await openTop(page)
+    const { month } = newestOf(editions)
+    const { wordId } = month.scenes.again.word
+    const row = page.locator(`[data-testid="again-row"][data-word-id="${wordId}"]`)
+    await row.getByRole('button').click()
+    await expect(page.getByTestId('word-detail')).toHaveAttribute('data-word-id', wordId)
   })
 })
 
-test.describe('L: 国内｜世界の2列', { tag: ['@pc'] }, () => {
-  test('国内と世界の列に、それぞれの地域の話題が order の順に。新しい形の記録の話題は国内の列の下の「そのほか」', async ({
-    page,
-  }) => {
-    const { editions } = await openTop(page, '/', { editions: { extras: ['newerTopic'] } })
-    const { month, newest } = newestOf(editions)
-    const newerId = month.scenes.extras!.newerTopic!
-    await expect(page.getByTestId('top-edition')).toHaveAttribute('data-layout', 'wide')
-    const rest = newest.topics.filter((t) => t.id !== newerId)
-    expect(await openCardIds(page, 'jp')).toEqual(rest.filter((t) => t.region === 'jp').map((t) => t.id))
-    expect(await openCardIds(page, 'world')).toEqual(rest.filter((t) => t.region === 'world').map((t) => t.id))
-    expect(await openCardIds(page, 'other')).toEqual([newerId])
-    await expect(cardOf(page, newerId)).toHaveText('新しい形の記録（アプリを更新してください）')
-    await expect(page.getByTestId('top-switcher')).toHaveCount(0)
-    await expect(page.getByTestId('panel-slot')).toHaveCount(2)
-    // ページ全体はスクロールせず、列の中だけ
-    await noHorizontalScroll(page)
-    expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true)
-  })
-
-  test('カードを押すと、反対の列に重ねる印（国内 → 世界・世界 → 国内）が履歴の state に積まれる', async ({ page }) => {
+test.describe('1列の一覧と右のパネル（L）', { tag: ['@pc'] }, () => {
+  test('一覧は最大 720px の1列で真ん中。右の差し込み口は空のまま。切り替えの列・2列は無い', async ({ page }) => {
     const { editions } = await openTop(page)
     const { newest } = newestOf(editions)
-    const jp = newest.topics.find((t) => t.region === 'jp')!
-    await cardOf(page, jp.id).getByRole('button').click()
-    await expect.poll(() => sheetInHistory(page)).toEqual({ kind: 'topic', id: jp.id, side: 'world' })
-    // 世界のカードは国内の列に（詳細が開いていれば置き換え。閉じてから押しても同じ）
-    await page.evaluate(() => window.history.back())
-    await expect.poll(() => sheetInHistory(page)).toBeNull()
-    const world = newest.topics.find((t) => t.region === 'world')!
-    await cardOf(page, world.id).getByRole('button').click()
-    await expect.poll(() => sheetInHistory(page)).toEqual({ kind: 'topic', id: world.id, side: 'jp' })
+    expect([...(await sectionIds(page, 'trend')), ...(await sectionIds(page, 'staple'))]).toEqual(newest.edition.order)
+    const box = (await page.getByTestId('top-edition').boundingBox())!
+    const width = page.viewportSize()!.width
+    expect(box.width).toBeLessThanOrEqual(720)
+    expect(Math.abs(box.x - (width - box.x - box.width))).toBeLessThanOrEqual(2)
+    await expect(page.getByTestId('panel-slot')).toHaveCount(1)
+    await expect(page.getByTestId('panel-slot')).toHaveAttribute('data-side', 'right')
+    await expect(page.getByTestId('panel-slot')).toBeEmpty()
+    await expect(page.getByTestId('top-switcher')).toHaveCount(0)
+    await noHorizontalScroll(page)
+  })
+
+  test('カードを押すと右のパネル（画面の右の端まで・一覧と重ならない）。一覧は使えるまま、次のカードで中身を替える（履歴を増やさない）', async ({
+    page,
+  }) => {
+    const { editions } = await openTop(page)
+    const { newest } = newestOf(editions)
+    const [a, b] = newest.edition.order
+    await cardOf(page, a).getByRole('button').click()
+    await expect.poll(() => sheetInHistory(page)).toEqual({ kind: 'topic', id: a, side: 'right' })
+    const detail = page.getByTestId('word-detail')
+    await expect(detail).toHaveAttribute('data-mode', 'panel')
+    const panel = page.locator('.topic-panel')
+    await panel.evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished)))
+    const p = (await panel.boundingBox())!
+    const list = (await page.getByTestId('top-edition').boundingBox())!
+    const width = page.viewportSize()!.width
+    expect(Math.abs(p.x + p.width - width)).toBeLessThanOrEqual(1)
+    expect(list.x + list.width).toBeLessThanOrEqual(p.x + 0.5)
+    await expect(page.locator('.modal')).toHaveCount(0)
+    expect(await page.getByTestId('top-edition').evaluate((e) => e.closest('[inert]') === null)).toBe(true)
+    await noHorizontalScroll(page)
+    // 一覧の次のカードを押すと、同じパネルの中身を替える
+    const length = await page.evaluate(() => window.history.length)
+    await cardOf(page, b).getByRole('button').click()
+    await expect(detail).toHaveAttribute('data-word-id', b)
+    expect(await page.evaluate(() => window.history.length)).toBe(length)
+    // 閉じると一覧は真ん中に戻る
+    await page.getByTestId('word-close').click()
+    await expect(detail).toHaveCount(0)
+    await expect(page.getByTestId('panel-slot')).toBeEmpty()
+    const back = (await page.getByTestId('top-edition').boundingBox())!
+    expect(Math.abs(back.x - (width - back.x - back.width))).toBeLessThanOrEqual(2)
   })
 })
 
@@ -164,9 +147,9 @@ test.describe('既読・見た版・追いつきの帯', { tag: ['@pc', '@s', '@
   test('既読はその場では淡くするだけで、読み込み直すと「既読 n件」に沈み、開くと出る', async ({ page }) => {
     const { editions } = await openTop(page)
     const { newest } = newestOf(editions)
-    const topic = newest.topics[4]
-    expect(await page.evaluate((id) => window.__ts.markRead(id), topic.id)).toMatchObject({ ok: true, changed: true })
-    const card = cardOf(page, topic.id)
+    const word = newest.topics[4]
+    expect(await page.evaluate((id) => window.__ts.markRead(id), word.id)).toMatchObject({ ok: true, changed: true })
+    const card = cardOf(page, word.id)
     await expect(card).toHaveAttribute('data-read', 'true')
     await expect(card).toBeVisible()
     await expect(page.getByTestId('top-read-fold')).toHaveCount(0)
@@ -174,18 +157,15 @@ test.describe('既読・見た版・追いつきの帯', { tag: ['@pc', '@s', '@
     // 端末に保存してから開き直す（作り物の版は同じ物を入れ直すだけ）
     expect(await page.evaluate(async (f) => (await import(/* @vite-ignore */ f)).flushNow(), '/src/store/appStore.ts')).toBe(true)
     await openTop(page)
-    const section = page.locator(
-      `[data-testid="top-section"][data-section="${topic.region === 'jp' ? 'jp' : 'world'}"], [data-testid="top-section"][data-section="all"]`,
-    )
-    const fold = section.getByTestId('top-read-fold')
+    const fold = page.getByTestId('top-read-fold')
     await expect(fold).toHaveCount(1)
     await expect(fold.getByRole('button', { name: '既読 1件' })).toHaveAttribute('aria-expanded', 'false')
-    await expect(cardOf(page, topic.id)).toBeHidden()
-    expect(await openCardIds(page, (await section.getAttribute('data-section'))!)).not.toContain(topic.id)
+    await expect(cardOf(page, word.id)).toBeHidden()
+    expect(await sectionIds(page, 'staple')).not.toContain(word.id)
     await fold.getByRole('button', { name: '既読 1件' }).click()
     await expect(fold.getByRole('button', { name: '既読 1件' })).toHaveAttribute('aria-expanded', 'true')
-    await expect(cardOf(page, topic.id)).toBeVisible()
-    await expect(cardOf(page, topic.id)).toHaveAttribute('data-read', 'true')
+    await expect(cardOf(page, word.id)).toBeVisible()
+    await expect(cardOf(page, word.id)).toHaveAttribute('data-read', 'true')
   })
 
   test('受け取りの途中（downloading）は3秒たっても見たにならず、落ち着いて（synced）から3秒で見たになる', async ({ page }) => {
@@ -222,7 +202,7 @@ test.describe('既読・見た版・追いつきの帯', { tag: ['@pc', '@s', '@
 
   test('最後に見た版の後が1版だけ（夜だけ開く並び）は、帯を出さない', async ({ page }) => {
     await openTop(page, '/', { seen: ['2026-11-13-20'] })
-    await expect(page.getByTestId('top-card').first()).toBeVisible()
+    await expect(page.getByTestId('word-card').first()).toBeVisible()
     await expect(page.getByTestId('catch-up-band')).toHaveCount(0)
   })
 
@@ -232,7 +212,7 @@ test.describe('既読・見た版・追いつきの帯', { tag: ['@pc', '@s', '@
   test('見た版が無い時（初めて使う端末）は、帯を出さない', async ({ page }) => {
     const { editions, newestEditionId } = await openTop(page)
     const { month } = newestOf(editions)
-    await expect(page.getByTestId('top-card').first()).toBeVisible()
+    await expect(page.getByTestId('word-card').first()).toBeVisible()
     await expect(page.getByTestId('catch-up-band')).toHaveCount(0)
     // 前提: 出している版より前の版は、どれも見たになっていない（出している版は 3秒で見たになるので見ない）
     for (const e of month.editions) {

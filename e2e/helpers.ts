@@ -1,8 +1,8 @@
 // E2E テスト用のヘルパー。DS の e2e/helpers.ts から、段階0の画面に要る物だけを写した物（DS のデータを置く・カレンダーの操作・
 // 履歴・指の操作の部分は外した）。開発サーバーでは window.__ts（src/main.tsx）からログインの状態などを使える。
 // アカウントは作り物だけを使う（個人の情報を入れない）。
-// 段階2で、時刻・外観・字の大きさ・作り物の版・同期の表示を決めてトップなどを開く openTop と、総合（L は列）の中のカード cardOf を
-// 足した（DS の openCalendar にならう。設計: 段階2の 4.2）。開発用のフックの見た版（markSeen）・詳細を開く（openTopic）と、openTop の
+// 段階2で、時刻・外観・字の大きさ・作り物の版・同期の表示を決めてトップなどを開く openTop と、一覧の中のカード cardOf を
+// 足した（DS の openCalendar にならう。設計: 段階2の 4.2。言葉の版で cardOf を1列の一覧に合わせた）。開発用のフックの見た版（markSeen）・詳細を開く（openTopic）と、openTop の
 // 見た版（seen）も足した（設計: 段階2の 4.2・6.1）
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { editionIdOf } from '../src/domain/ids'
@@ -113,17 +113,17 @@ export interface DevHook {
   fakeSignIn: (opts?: { editions?: TestEditionsOptions | true }) => Promise<TestEditionsResult | null> | undefined
   /** 作り物の版を端末（Dexie）に入れる（受け取った物として。src/features/login/testAuth.ts の putFakeEditions） */
   putFakeEditions: (opts?: TestEditionsOptions) => Promise<TestEditionsResult>
-  /** 段階1の既読: 話題を読んだにする（src/store/devActions.ts。画面の操作（詳細を開く）は段階2で作った。フックは場面を作るのに使う） */
-  markRead: (topicId: string) => EditResult<ReadMark>
-  /** 段階1の「知ってる」: 開いている版の話題の用語から、語を「知ってる」にする */
+  /** 段階1の既読: 言葉を読んだ（詳細を開いた）にする（src/store/devActions.ts。画面の操作は段階2で作った。フックは場面を作るのに使う） */
+  markRead: (wordId: string) => EditResult<ReadMark>
+  /** 段階1の「知ってる」: 開いている版の言葉の見出しの語か、つながる言葉の行の語を「知ってる」にする */
   know: (termId: string) => EditResult<KnownTerm>
   /** 段階2の見た版: 版の一覧を見たにする（ストアの markSeen。30日の内の版だけ・戻さない） */
   markSeen: (editionId: string) => EditResult<ReadMark>
   /**
-   * 段階2の詳細: 今の行き先のまま履歴の state に詳細の印を積んで開く（もう開いていれば置き換え。side は L で重ねる列で、渡さなければ null =
-   * L は真ん中の小さな画面。ルーターがまだ無い・id が空なら false）
+   * 段階2の詳細: 今の行き先のまま履歴の state に詳細の印を積んで開く（もう開いていれば置き換え。side は L でパネルを出す側 'right'（トップの
+   * カードと同じ）で、渡さなければ null = L は真ん中の小さな画面。ルーターがまだ無い・id が空なら false）
    */
-  openTopic: (topicId: string, side?: PanelSide | null) => boolean
+  openTopic: (wordId: string, side?: PanelSide | null) => boolean
   /** ログインしているアカウント（持ち主の関所のテスト用） */
   syncUid: () => string | null
   /** 新しい版を受け取った時の帯（本物の UpdateBanner）を出す */
@@ -197,7 +197,7 @@ export interface OpenTopOptions {
   /**
    * 何が出るまで待つか（来ない物を待って時間切れにならないように、場面ごとに渡す）。既定は、版を入れる時 'newest'、入れない時 'empty'。
    * 'newest' = 一覧（top-edition）の data-edition-id がいちばん新しい作り物の版になる、
-   * 'shown' = どれかの版が出る（前の版・いちばん新しい版の話題を入れない時）、'empty' = top-empty、'waiting' = top-waiting、
+   * 'shown' = どれかの版が出る（前の版・いちばん新しい版の言葉を入れない時）、'empty' = top-empty、'waiting' = top-waiting、
    * { testId } = その testid（#/editions・#/catch-up・#/settings）
    */
   expect?: 'newest' | 'shown' | 'empty' | 'waiting' | { testId: string }
@@ -314,12 +314,11 @@ export async function openTop(page: Page, hash = '/', options: OpenTopOptions = 
 }
 
 /**
- * 一覧のカード（話題の id で）。S・M は同じ話題が総合とジャンルの区切りに2回出るので、総合（data-section="all"）の中で絞る
- * （.first() で取らない）。L は国内・世界の列と、国内の列の下の「そのほか」の中（設計: 段階2の 4.2・4.3）
+ * トップの一覧のカード（言葉の id で）。言葉の版の一覧は1列で、1つの言葉は1か所にだけ出る（種類の区切りか「既読 n件」の中。作り直しの
+ * 設計の 3.2）。追いつきの画面のカードは含めない（トップの一覧の外枠 top-edition の中だけ）
  */
-export function cardOf(page: Page, topicId: string): Locator {
-  const sections = ['all', 'jp', 'world', 'other'].map((s) => `[data-testid="top-section"][data-section="${s}"]`).join(', ')
-  return page.locator(`:is(${sections}) [data-testid="top-card"][data-topic-id="${topicId}"]`)
+export function cardOf(page: Page, wordId: string): Locator {
+  return page.locator(`[data-testid="top-edition"] [data-testid="word-card"][data-word-id="${wordId}"]`)
 }
 
 /**

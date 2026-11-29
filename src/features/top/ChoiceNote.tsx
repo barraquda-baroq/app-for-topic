@@ -1,43 +1,28 @@
-// この版の選び方（docs/SPEC.md の 6.5・7.2。■14 の A。設計: 段階2の 1.22）: トップのいちばん下（S・M はエンタメの区切りの後、L は
-// 世界の列の下）に、畳んだ <details>「この版の選び方」。開くと「候補 {candidateCount} 件から20本を選びました」と、選ばなかった見出しと
-// 理由（版の notChosen。20件まで。記録の上限も20件）。候補の数が分からない（null）時は候補の行を書かず、選ばなかった見出しが0件なら
-// その区切りを書かない。どちらも無ければ何も出さない（開いても何も無い欄を置かない。開発。設計: 段階2）。
-// 作者が時々のぞける所（6.5）なので、目立たせない（小さな字・畳んで始める）
+// この版の選び方（docs/SPEC.md の 6.5 の「AI の選び方も確かめられるようにする」・作り直しの設計の 1.5 の 9・3.2。数だけ）: トップのいちばん下に、小さな字の1行
+// 「この版の選び方: 急上昇の語と発表 34件を見て、いま話題 3語・定番 2語を選びました」。見た信号の数は版の candidateCount（コネクタが数える。
+// 分からない時は見た数の所を書かない）、いま話題・定番の数は出している言葉の種類から数える（種類の分からない言葉・新しい形の記録の言葉は
+// どちらにも数えない）。選ばなかった語の一覧（notChosen）は出さない（ランキングに近いため。記録の欄はコネクタがいつも空で書く）。
+// 数える言葉が無く、見た数も分からない時は何も出さない。目立たせない（小さな字・畳まない1行）
 import type { JSX } from 'react'
-import type { ShownEdition } from '../../domain/repair'
-import { CHOICE_TEXTS, choiceCountText } from './texts'
+import type { ShownEdition, ShownWord } from '../../domain/repair'
+import { CHOICE_TEXTS, choiceText } from './texts'
 import { testIds } from './testIds'
-
-/** 選ばなかった見出しを出す数（docs/SPEC.md の 7.2 の notChosen の上限と同じ） */
-export const NOT_CHOSEN_SHOWN = 20
 
 export function ChoiceNote({
   edition,
+  words,
 }: {
-  edition: Pick<ShownEdition, 'candidateCount' | 'notChosen' | 'order'>
+  edition: Pick<ShownEdition, 'candidateCount'>
+  words: readonly Pick<ShownWord, 'kind'>[]
 }): JSX.Element | null {
-  const notChosen = edition.notChosen.slice(0, NOT_CHOSEN_SHOWN)
+  const trend = words.filter((w) => w.kind === 'trend').length
+  const staple = words.filter((w) => w.kind === 'staple').length
   const count = edition.candidateCount
-  if (count === null && !notChosen.length) return null
+  if (count === null && trend + staple === 0) return null
   return (
-    <details className="choice-note" data-testid={testIds.choiceNote}>
-      <summary className="choice-note-summary">{CHOICE_TEXTS.title}</summary>
-      <div className="choice-note-body">
-        {count !== null ? <p className="choice-note-count">{choiceCountText(count, edition.order.length)}</p> : null}
-        {notChosen.length ? (
-          <>
-            <h3 className="choice-note-head">{CHOICE_TEXTS.notChosen}</h3>
-            <ul className="choice-note-list">
-              {notChosen.map((n, i) => (
-                <li key={i}>
-                  <span className="choice-note-headline">{n.headline}</span>
-                  {n.whyNot ? <span className="choice-note-why">{n.whyNot}</span> : null}
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
-      </div>
-    </details>
+    <p className="choice-note" data-testid={testIds.choiceNote}>
+      <span className="choice-note-title">{CHOICE_TEXTS.title}: </span>
+      {choiceText(count, trend, staple)}
+    </p>
   )
 }

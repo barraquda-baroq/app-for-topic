@@ -2,7 +2,8 @@
 // 作り物の版を端末（Dexie）に入れる道（topic-studio:test-editions・putFakeEditions。docs/SPEC.md の 16.3 の「開発サーバー」）。
 // 公開するビルド（import.meta.env.DEV が false）で効かないことは、処理の頭の import.meta.env.DEV の確かめで決まる。
 // 作り物の版を入れる所は、本物のストアと保存先（fake-indexeddb）で確かめる（司令塔だけを差し替える）。
-// 段階2で足した作り方（extras・withholdNewest・onlyNewest。設計: 段階2の 5.3）を putFakeEditions が渡す事も確かめる
+// 段階2で足した作り方（extras・withholdNewest・onlyNewest。設計: 段階2の 5.3）を putFakeEditions が渡す事も確かめる。
+// 言葉の版（作り直しの設計の 9.2 の W2）で、1つの版は5語になった
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPersistence, type Persistence } from '../../db/persistence'
 import { initStore, resetStoreForTests, useApp } from '../../store/appStore'
@@ -104,18 +105,22 @@ describe('作り物の版を端末に入れる（docs/SPEC.md の 16.3 の「開
     expect(testEditionsRequested()).toEqual({})
   })
 
-  it('受け取った物として入れる: 版・話題・訂正・作れなかった印は端末に入り、辞書の束は入れず、送信待ちに積まない', async () => {
+  it('受け取った物として入れる: 版・言葉・訂正・作れなかった印は端末に入り、辞書の束は入れず、送信待ちに積まない', async () => {
     const p = await openStore()
     const r = await putFakeEditions()
-    // 既定は3日分で、いちばん新しい版は今（13:00）のいちばん新しい枠（12:00版。その日の 20:00版は作らない）。作れなかった枠が1つ
+    // 既定は3日分で、いちばん新しい版は今（13:00）のいちばん新しい枠（12:00版。その日の 20:00版は作らない）。作れなかった枠が1つ。
+    // 1つの版は5語
     expect(r).toMatchObject({
       editions: 3 * 2 - 1 - 1,
-      topics: 80,
+      topics: 4 * 5,
       editionFails: 1,
       corrections: 4,
       newestEditionId: '2026-11-15-12',
     })
-    expect(r.scenes.chain).toHaveLength(3)
+    // 場面の id（30日の網・また話題に・訂正）も返す
+    expect(r.scenes.net.deepen.wordId.startsWith('2026-11-15-12-')).toBe(true)
+    expect(r.scenes.again.editionId).toBe('2026-11-15-12')
+    expect(r.scenes.corrections.twice.startsWith('2026-11-15-12-')).toBe(true)
     expect((await p.listEditions()).map((e) => e.id)).toHaveLength(4)
     expect(await p.listEditionFails()).toHaveLength(1)
     expect(await p.listCorrections()).toHaveLength(4)
@@ -127,9 +132,11 @@ describe('作り物の版を端末に入れる（docs/SPEC.md の 16.3 の「開
     expect(s.opened.view?.kind).toBe('ready')
     if (s.opened.view?.kind !== 'ready') return
     expect(s.opened.view.editionId).toBe('2026-11-15-12')
-    expect(s.opened.view.topics).toHaveLength(20)
+    expect(s.opened.view.words).toHaveLength(5)
     // 出典のリンクは作り物の社の一覧（example.com）で決める
-    expect(s.opened.view.topics.flatMap((t) => t.sources).some((src) => src.link?.startsWith('https://example.com/'))).toBe(true)
+    expect(s.opened.view.words.flatMap((w) => w.sources).some((src) => src.link?.startsWith('https://example.com/'))).toBe(true)
+    // また話題に の前の言葉（2つ前の版の1位）も端末にある
+    expect((await p.getTopics([r.scenes.again.word.wordId]))[0]).not.toBeNull()
   })
 
   it('作り方（日数・種・日付・枠）を渡せる。同じ作り方なら同じ物（入れ直しても増えない）', async () => {
@@ -142,10 +149,10 @@ describe('作り物の版を端末に入れる（docs/SPEC.md の 16.3 の「開
     expect(await p.outboxCount()).toBe(0)
   })
 
-  it('extras を makeFakeMonth に渡す（足した訂正・作れなかった印・新しい形の版も端末に入る）', async () => {
+  it('extras を makeFakeMonth に渡す（作れなかった印・新しい形の版も端末に入る）', async () => {
     const p = await openStore()
-    const r = await putFakeEditions({ extras: ['correctsEmphasis', 'failsNext', 'newerEdition'] })
-    expect(r).toMatchObject({ editions: 4, topics: 80, editionFails: 2, corrections: 5, newestEditionId: '2026-11-15-12' })
+    const r = await putFakeEditions({ extras: ['failsNext', 'newerEdition'] })
+    expect(r).toMatchObject({ editions: 4, topics: 20, editionFails: 2, corrections: 4, newestEditionId: '2026-11-15-12' })
     expect(r.scenes.extras?.failsNext).toBe('2026-11-15-20')
     expect(await p.listEditionFails()).toHaveLength(2)
     // いちばん新しい版は新しい形の記録なので、トップは前の版に付いていく
@@ -154,25 +161,46 @@ describe('作り物の版を端末に入れる（docs/SPEC.md の 16.3 の「開
     expect(s.opened.view).toMatchObject({ kind: 'ready', editionId: '2026-11-14-20' })
   })
 
-  it('withholdNewest: いちばん新しい版の話題を order の後ろから n本入れない（版の記録は入れ、トップは前の版のまま待つ）', async () => {
+  it('extras の longWord・newerValues・connectorRejects・newerTopic: いちばん新しい版に言葉を足し、アプリは足した言葉も出す（新しい形の言葉は id だけ）', async () => {
+    await openStore()
+    const r = await putFakeEditions({ extras: ['longWord', 'newerValues', 'connectorRejects', 'newerTopic'] })
+    expect(r).toMatchObject({ editions: 4, topics: 24, newestEditionId: '2026-11-15-12' })
+    const view = useApp.getState().opened.view
+    if (view?.kind !== 'ready') throw new Error(`版を出せません: ${view?.kind ?? 'null'}`)
+    expect(view.editionId).toBe('2026-11-15-12')
+    const x = r.scenes.extras
+    expect(view.words.map((w) => w.id).slice(-4)).toEqual([
+      x?.longWord,
+      x?.newerValues,
+      x?.connectorRejects?.noView,
+      x?.connectorRejects?.noPaths,
+    ])
+    expect(view.words).toHaveLength(8)
+    expect(view.newerWords).toEqual([x?.newerTopic])
+    // コネクタなら断る形の言葉は、AI の見方（立場1つ）・進む先（立場の数と合わない）を出さない形で出る
+    expect(view.words.at(-2)?.view).toBeNull()
+    expect(view.words.at(-1)?.view?.paths).toBeNull()
+  })
+
+  it('withholdNewest: いちばん新しい版の言葉を order の後ろから n個入れない（版の記録は入れ、トップは前の版のまま待つ）', async () => {
     const p = await openStore()
     const r = await putFakeEditions({ until: '2026-11-15', untilSlot: '12', withholdNewest: 2 })
-    expect(r).toMatchObject({ editions: 4, topics: 78, newestEditionId: '2026-11-15-12' })
+    expect(r).toMatchObject({ editions: 4, topics: 18, newestEditionId: '2026-11-15-12' })
     const newest = (await p.listEditions()).find((e) => e.id === '2026-11-15-12') as unknown as { order: string[] }
     const present = await p.getTopics(newest.order)
-    expect(present.map((t) => t !== null)).toEqual([...Array(18).fill(true), false, false])
+    expect(present.map((t) => t !== null)).toEqual([true, true, true, false, false])
     expect(useApp.getState().opened).toMatchObject({ waiting: '2026-11-15-12', view: { editionId: '2026-11-14-20' } })
   })
 
-  it('onlyNewest: いちばん新しい版の記録と話題だけ（＋withholdNewest: 20 で、出せる版が1つも無い）', async () => {
+  it('onlyNewest: いちばん新しい版の記録と言葉だけ（＋withholdNewest: 5 で、出せる版が1つも無い）', async () => {
     const p = await openStore()
     const r = await putFakeEditions({ onlyNewest: true })
-    expect(r).toMatchObject({ editions: 1, topics: 20, editionFails: 0, corrections: 0, newestEditionId: '2026-11-15-12' })
+    expect(r).toMatchObject({ editions: 1, topics: 5, editionFails: 0, corrections: 0, newestEditionId: '2026-11-15-12' })
     expect((await p.listEditions()).map((e) => e.id)).toEqual(['2026-11-15-12'])
     expect(await p.listCorrections()).toEqual([])
     resetStoreForTests()
     const q = await openStore()
-    const none = await putFakeEditions({ onlyNewest: true, withholdNewest: 20 })
+    const none = await putFakeEditions({ onlyNewest: true, withholdNewest: 5 })
     expect(none).toMatchObject({ editions: 1, topics: 0, editionFails: 0, corrections: 0 })
     expect(await q.getTopics(['2026-11-15-12-zzzzzzzz'])).toEqual([null])
     expect(useApp.getState().opened).toEqual({ follow: true, view: null, waiting: '2026-11-15-12' })
