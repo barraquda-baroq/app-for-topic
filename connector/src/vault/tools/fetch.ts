@@ -5,7 +5,13 @@
 // - 出どころの data は connector/src/fetch/sources.ts、取りに行く部品は connector/src/fetch/。テストは作り物の出どころと HTML の小さな読み取りを
 //   createFetchWork に渡す（test/support/fakeNews.ts）
 // - 候補の題・資料の本文は資料の印で囲む（中の印の文字列の行は落とす）。答えに出すのは候補の一覧・頭の行・本文だけで、題・本文はログに出さない
+// - 候補の一覧は3つの段（作り直しの設計の 4.1）: signals（急上昇の語。1行「c0003 急上昇 11/28 9時台『語』 検索 2万+ 届けた: 11/20」。
+//   記事の題・記事の件数・作り手の印・出来事の印は出さない。出来事の語のある信号は集める時に外してある（W5a））・notices（府省・庁と
+//   Global Voices の発表。段階3の行の形）・deepen（掘り下げの候補: 前の言葉のつながる言葉で、まだ見出しにしていない語と、分野ごとの最後に
+//   出た日）。知ってる語は黙って落とす。信号は本文の無い候補で、topic_read_article は「本文の無い信号です」で断る（記事を開かない）
+import { FIELD_LABELS } from '../../../../src/domain/fixedTexts'
 import { jstParts } from '../../../../src/domain/jst'
+import { FIELD_VALUES } from '../../../../src/domain/types'
 import { SOURCE_BODY_MIN_CHARS } from '../../../../src/domain/limits'
 import {
   BODY_REFUSAL_TEXTS,
@@ -31,7 +37,18 @@ import { ConnectorError } from '../errors'
 import { COLLECT_WAIT_MS, dateTimeText, markMaterialRead, type FetchWork } from '../runs'
 import type { CandidateRow, MaterialRow, MirrorStore, RunRow } from '../store'
 import { fail, fenced, FENCE_LABELS, num, ok, sliceByChars, str, stripMarks, DEFAULT_ITEM_BUDGET } from './common'
-import { SOURCE_STATE_TEXTS, sourceStateOf, type SourceStateKind } from './read'
+import {
+  deepenOf,
+  monthDayText,
+  noticesOf,
+  signalCountLine,
+  signalsOf,
+  SOURCE_STATE_TEXTS,
+  sourceStateOf,
+  type DeepenView,
+  type SignalView,
+  type SourceStateKind,
+} from './read'
 
 /** 取りに行く中身（出どころの data と部品を持つ。FetchWork の形） */
 export type TopicFetchWork = FetchWork & { readonly env: FetchEnv }
@@ -98,7 +115,7 @@ export const COUNT_LABELS: Readonly<Record<string, string>> = {
   undated: '日付なし',
   category: 'カテゴリーで外した',
   deny: '取らない道',
-  prev: '前の版の出典',
+  prev: '前の版のきっかけ',
   qa: '会見の記録（試しの回だけ）',
   robots: '取らない（robots.txt）',
   ai: '取りを止めた（AI への意思表示）',
@@ -164,6 +181,65 @@ function sourceCountLine(core: VaultCore, run: RunRow, src: SourceConfig, okCoun
   return `- ${src.outlet}: ${parts.join('・')}${flags.length ? `・${flags.join('・')}` : ''}`
 }
 
+/** 候補の一覧の段（作り直しの設計の 4.1。省くと3つの段を順に） */
+export const CANDIDATE_SECTION_VALUES = ['signals', 'notices', 'deepen'] as const
+export type CandidateSection = (typeof CANDIDATE_SECTION_VALUES)[number]
+
+/** 検索の数の段（配信の文字のまま。数字・万・千・+ の短い物だけ。ほかの文字は出さない） */
+function trafficText(v: unknown): string | null {
+  if (typeof v !== 'string') return null
+  const t = v.trim()
+  if (!/^[0-9,０-９万千+＋]{1,12}$/.test(t)) return null
+  const n = /^\d[\d,]*$/.test(t.replace(/\+$/, '')) ? Number(t.replace(/[,+]/g, '')) : NaN
+  if (Number.isFinite(n) && n >= 10_000 && n % 10_000 === 0) return `${n / 10_000}万${t.endsWith('+') ? '+' : ''}`
+  return t
+}
+
+/** 信号の時刻（配信の pubDate か、一覧の時刻。「11/28 9時台」） */
+function signalAtText(c: CandidateRow): string {
+  const pub = c.extra?.pubDate
+  const ms = typeof pub === 'string' && Number.isFinite(Date.parse(pub)) ? Date.parse(pub) : c.atMs
+  if (ms === null || !Number.isFinite(ms)) return '時刻不明'
+  const p = jstParts(ms)
+  return `${p.m}/${p.d} ${p.hour}時台`
+}
+
+/** 信号の1行（c0003 急上昇 11/28 9時台『語』 検索 2万+ 届けた: 11/20）。記事の題・件数・作り手の印・出来事の印は出さない */
+export function signalLine(v: SignalView): string {
+  const c = v.row
+  const traffic = trafficText(c.extra?.traffic)
+  return [
+    c.cid,
+    '急上昇',
+    `${signalAtText(c)}『${stripMarks(c.title)}』`,
+    traffic ? `検索 ${traffic}` : '',
+    v.delivered ? `届けた: ${monthDayText(v.delivered.date)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+/**
+ * 掘り下げの候補の段の行（語｜指した前の言葉の数｜前の言葉の分野、と分野ごとの最後に出た日）。分野は、最後にこの語をつながる言葉に入れた
+ * 前の言葉の分野（候補の語そのものの分野は、書く係が決める）
+ */
+function deepenLines(core: VaultCore, rows: readonly DeepenView[]): string[] {
+  const lines = rows.map(
+    (d) =>
+      `${d.entry.termId} ${stripMarks(d.entry.term)}｜前の言葉 ${d.refs}語${d.froms.length ? `（${d.froms.map((f) => `${f.termId}「${stripMarks(f.term)}」`).join('、')}）` : ''}｜前の言葉の分野: ${FIELD_LABELS[d.field]}`,
+  )
+  if (!rows.length) lines.push('（掘り下げの候補はまだありません）')
+  const last = core.dictionary.fieldLastDates()
+  const seen = FIELD_VALUES.filter((f) => last[f])
+    .sort((a, b) => (last[a]! < last[b]! ? -1 : last[a]! > last[b]! ? 1 : 0))
+    .map((f) => `${FIELD_LABELS[f]} ${monthDayText(last[f]!)}`)
+  const never = FIELD_VALUES.filter((f) => !last[f]).map((f) => FIELD_LABELS[f])
+  lines.push(
+    `分野ごとの最後に出た日（古い順）: ${seen.length ? seen.join('、') : 'まだありません'}${never.length ? `／まだ出ていない分野: ${never.join('、')}` : ''}`,
+  )
+  return lines
+}
+
 /** 候補を見る（topic_list_candidates） */
 export const topicListCandidates: ToolHandler = async (core, args, ctx) => {
   const run0 = ctx.run!
@@ -172,6 +248,9 @@ export const topicListCandidates: ToolHandler = async (core, args, ctx) => {
       'invalid',
       `この回（probe: ${run0.probe}）は候補を集めません。topic_status に runId を渡すと probe の表が出ます。`,
     )
+  const section = typeof args.section === 'string' ? args.section : undefined
+  if (section !== undefined && !(CANDIDATE_SECTION_VALUES as readonly string[]).includes(section))
+    throw new ConnectorError('invalid', `section は ${CANDIDATE_SECTION_VALUES.join('・')} のどれかです。`)
   if (run0.collect.state === 'collecting') await core.waitForCollect(run0.runId, COLLECT_WAIT_MS)
   const run = core.store.getRun(run0.runId) ?? run0
   const env = envOf(core)
@@ -181,25 +260,40 @@ export const topicListCandidates: ToolHandler = async (core, args, ctx) => {
       `集めています${p ? `（${p.done}/${p.total}）` : ''}。少し待ってから、もう一度呼んでください（topic_list_candidates）。`,
     )
   }
-  const cands = core.store.candidates(run.runId).filter((c) => c.readable && CID_RE.test(c.cid))
+  const sections: readonly CandidateSection[] = section ? [section as CandidateSection] : CANDIDATE_SECTION_VALUES
   const lines: string[] = []
   if (run.sinceMs !== null && run.untilMs !== null)
     lines.push(
       `窓: ${dateTimeText(run.sinceMs)} より後〜${dateTimeText(run.untilMs)}${run.collect.widenedSinceMs ? '（窓を広げました（候補が少ないため））' : ''}`,
     )
-  lines.push(`読める候補: ${cands.length}件（本文が${SOURCE_BODY_MIN_CHARS}字未満の物・PDF だけの物は入れていません）`)
-  lines.push('出どころごとの数:')
-  for (const src of env.sources) lines.push(sourceCountLine(core, run, src, cands.filter((c) => c.source === src.id).length))
-  if (!cands.length) {
-    lines.push('候補はありません（読める資料がありません）。')
-    return ok(lines.join('\n'))
+  // 1回の呼び出しの中で、信号・発表・掘り下げの候補はそれぞれ1回だけ引く（数の行と段で同じ物を使う）
+  const signals = signalsOf(core, run)
+  const notices = noticesOf(core, run)
+  const deepen = sections.includes('deepen') ? deepenOf(core) : null
+  lines.push(signalCountLine(core, run, { signals: signals.length, notices: notices.length, deepen: deepen?.length }))
+  const body: string[] = []
+  for (const sec of sections) {
+    if (sec === 'signals') {
+      body.push(`## 信号（急上昇の語。${signals.length}語。記事は開かず、語だけを使う）`)
+      if (!signals.length) body.push('（信号はありません）')
+      for (const v of signals) body.push(signalLine(v))
+    } else if (sec === 'notices') {
+      const cands = notices
+      lines.push(`発表の出どころごとの数（本文が${SOURCE_BODY_MIN_CHARS}字未満の物・PDF だけの物は入れていません）:`)
+      for (const src of env.sources) lines.push(sourceCountLine(core, run, src, cands.filter((c) => c.source === src.id).length))
+      body.push(`## 発表（府省・庁と Global Voices。${cands.length}件）`)
+      if (!cands.length) body.push('（読める発表はありません）')
+      for (const c of cands) body.push(candidateLine(c, env.sources))
+    } else {
+      body.push('## 掘り下げの候補（前の言葉のつながる言葉で、まだ見出しにしていない語。指した前の言葉の多い順）')
+      body.push(...deepenLines(core, deepen ?? []))
+    }
   }
-  const body = cands.map((c) => candidateLine(c, env.sources)).join('\n')
-  const part = sliceByChars(body, args.cursor, DEFAULT_ITEM_BUDGET)
+  const part = sliceByChars(body.join('\n'), args.cursor, DEFAULT_ITEM_BUDGET)
   lines.push(fenced(FENCE_LABELS.candidates, part.text.replace(/\n$/, '')))
   if (part.next) lines.push(`続きがあります（cursor: ${part.next}）`)
   lines.push(
-    '本文は topic_read_article で読みます（候補の id を ref に）。[似た題 …] の候補は、1つの話題に束ねるかを先に考えます。',
+    '発表の本文は topic_read_article で読みます（候補の id を ref に）。信号は本文の無い候補で、読めません。[似た題 …] の発表は、同じ出来事かを先に考えます。',
   )
   return ok(lines.join('\n'))
 }
@@ -215,7 +309,7 @@ function resolveRef(
 ): { src: SourceConfig; url: string; cand: CandidateRow | null } | null {
   if (CID_RE.test(ref)) {
     const cand = store.candidate(run.runId, ref)
-    if (!cand || !cand.readable) return null
+    if (!cand || cand.kind === 'signal' || !cand.readable) return null
     const src = sourceById(env.sources, cand.source)
     return src ? { src, url: cand.url, cand } : null
   }
@@ -229,9 +323,19 @@ function resolveRef(
   if (!src) return null
   const url = itemUrl(src, ref, ref, src.body.kind === 'anchor')
   if (!url) return null
-  const cand = store.candidates(run.runId).find((c) => c.url === url && CID_RE.test(c.cid)) ?? null
+  const cand = store.candidates(run.runId).find((c) => c.url === url && c.kind !== 'signal' && CID_RE.test(c.cid)) ?? null
   return { src, url, cand }
 }
+
+/** 信号の候補の id か、信号の候補の URL（急上昇の一覧のページ）か（本文の無い信号。記事を開かない） */
+function isSignalRef(store: MirrorStore, run: RunRow, ref: string): boolean {
+  if (CID_RE.test(ref)) return store.candidate(run.runId, ref)?.kind === 'signal'
+  return store.candidates(run.runId).some((c) => c.kind === 'signal' && c.url === ref)
+}
+
+/** 信号を読もうとした時の断り（記事を開かない。作り直しの設計の 4.1・5.3） */
+export const SIGNAL_REFUSAL =
+  '本文の無い信号です（急上昇の語は、記事を開かずに語だけを使います。裏付けには発表の候補を読んでください）。'
 
 /** Global Voices の記事の URL: 記事のページを取らず、/feed/ の中の同じリンクの項目の全文を返す（無ければ断る） */
 async function feedMaterial(
@@ -291,6 +395,7 @@ export const topicReadArticle: ToolHandler = async (core, args, ctx) => {
   const maxChars = Math.min(6_000, Math.max(1_500, Math.floor(num(args.maxChars) ?? 6_000)))
   const env = envOf(core)
   const store = core.store
+  if (isSignalRef(store, run, ref)) return fail(SIGNAL_REFUSAL)
   const hit = resolveRef(store, run, env, ref)
   if (!hit) {
     return fail(

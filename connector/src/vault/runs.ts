@@ -14,7 +14,15 @@
 // - 取りに行く中身（候補集め・決まりの読み・気象庁の見張り・topic_status の出どころの data）は B4 が作る（FetchWork。既定は
 //   vault/tools/fetch.ts の FETCH_WORK）。ここは呼ぶ口の型だけを置く
 import { editionShortId, parseEditionId, runIdAt } from '../../../src/domain/ids'
-import { jstDateOf, jstParts, runDeadlinesAt, runSlotAt, RUN_TTL_MS, slotWindowFallbackSinceMs } from '../../../src/domain/jst'
+import {
+  isYm,
+  jstDateOf,
+  jstParts,
+  runDeadlinesAt,
+  runSlotAt,
+  RUN_TTL_MS,
+  slotWindowFallbackSinceMs,
+} from '../../../src/domain/jst'
 import { SLOT_LABELS } from '../../../src/domain/fixedTexts'
 import { RECORD_LIMITS } from '../../../src/domain/limits'
 import type { Slot } from '../../../src/domain/types'
@@ -67,14 +75,14 @@ export const TOOL_RUN_KINDS: Readonly<Record<string, readonly RunKind[] | null>>
   topic_read_article: ['edition', 'trial', 'correction'],
   topic_list_recent: null,
   topic_lookup_terms: null,
-  topic_find_topics: null,
+  topic_find_words: null,
   topic_list_drafts: ['edition', 'trial'],
   topic_get_draft: ['edition', 'trial'],
   topic_begin_run: null,
   topic_save_draft: ['edition', 'trial'],
   topic_check_draft: ['edition', 'trial'],
-  // 試しの回は確かめだけ（足すと何件か・断る物を返し、書かない。B5）
-  topic_add_topics: ['edition', 'trial'],
+  // 試しの回は確かめだけ（足すと何件か・断る物を返し、書かない。B5・W4b）
+  topic_add_words: ['edition', 'trial'],
   topic_add_edition: ['edition', 'trial'],
   topic_add_edition_fail: ['edition'],
   topic_add_correction: ['edition', 'correction'],
@@ -278,11 +286,11 @@ export function randomRunSuffix(): string {
 /** この回でできる事（答えに書く） */
 const CAN_DO: Readonly<Record<RunKind, string>> = {
   edition:
-    '候補を見る・資料を読む・前の版と辞書を引く・下書きを置く・照合を当てる・話題と版を足す・作れなかった印を足す・訂正を足す（1つの回に3件まで）',
+    '信号と発表と掘り下げの候補を見る・資料を読む・前の版と辞書を引く・下書きを置く・照合を当てる・言葉を足す・版（辞書の束と また話題に はコネクタが作る）を出す・作れなかった印を足す・訂正を足す（1つの回に3件まで）',
   trial:
-    '候補を見る・資料を読む・前の版と辞書を引く・下書きを置く・照合を当てる・話題と版は確かめだけ（クラウドに何も書きません。足すと何件になるかだけを返します）',
+    '信号と発表と掘り下げの候補を見る・資料を読む・前の版と辞書を引く・下書きを置く・照合を当てる・言葉と版は確かめだけ（クラウドに何も書きません。足すと何件になるかだけを返します）',
   correction:
-    '資料を読む・前の版と辞書を引く・訂正する話題を探す・訂正を足す（1つの回に5件まで）。版・話題・辞書・作れなかった印は足せません',
+    '資料を読む・前の版と辞書を引く・訂正する言葉を探す・訂正を足す（1つの回に5件まで）。版・言葉・辞書・作れなかった印は足せません',
 }
 
 /** 回を始める（topic_begin_run） */
@@ -298,6 +306,13 @@ export const topicBeginRun: ToolHandler = async (core, args, ctx) => {
   if (kind !== 'trial' && (args.probe !== undefined || args.skip !== undefined))
     throw new ConnectorError('invalid', 'probe・skip は試しの回（kind: trial）だけで使えます。')
   const skip = kind === 'trial' ? (strList(args.skip) ?? []).slice(0, 20) : []
+  // AI の知識の時点（'YYYY-MM'。回に1つで、この回の言葉の記録の aiAsOf になる。作り直しの設計の 4.3 の 0.）。省いた回は下書きを置けない
+  // （vault/drafts.ts が断る）。訂正だけの回は言葉を書かないので持たない。今の月（日本時間）より後の時点は断る
+  if (args.aiAsOf !== undefined && !isYm(args.aiAsOf))
+    throw new ConnectorError('invalid', "aiAsOf は 'YYYY-MM'（AI の知識の時点。例 2026-05）にしてください。")
+  if (isYm(args.aiAsOf) && args.aiAsOf > jstDateOf(ctx.now).slice(0, 7))
+    throw new ConnectorError('invalid', 'aiAsOf（AI の知識の時点）は、今の月より後にできません。')
+  const aiAsOf = kind !== 'correction' && isYm(args.aiAsOf) ? args.aiAsOf : null
   // 書き込みの許可・データの形の版（版の回・訂正だけの回。その場で止められるように）
   if (kind !== 'trial') await ctx.requireWrites()
   // 写しを新しくする（15秒以内に最後まで読んでいればそのまま。初めての取り込みの途中なら「取り込み中」で断る）
@@ -358,6 +373,7 @@ export const topicBeginRun: ToolHandler = async (core, args, ctx) => {
     skip,
     collect: { state: collects ? 'collecting' : 'none' },
     notes: {},
+    aiAsOf,
   }
   store.transaction(() => {
     store.putRun(run)
@@ -384,11 +400,16 @@ export const topicBeginRun: ToolHandler = async (core, args, ctx) => {
     lines.push(
       probeOnly
         ? `probe（${probe}）を進めています（候補は集めません）。topic_status に runId を渡すと、終わった後に probe の表が出ます`
-        : `候補を集める窓: ${dateTimeText(window.sinceMs)} より後〜${dateTimeText(window.untilMs)}（候補を集めています。topic_status に runId を渡すと、読める候補の数が分かります）`,
+        : `候補を集める窓: ${dateTimeText(window.sinceMs)} より後〜${dateTimeText(window.untilMs)}（候補を集めています。topic_status に runId を渡すと、信号・発表・掘り下げの候補の数が分かります）`,
     )
   if (deadlines)
     lines.push(
       `書く係の締め切り: ${clockText(deadlines.writerMs)}・照合の打ち切り: ${clockText(deadlines.checkerMs)}（runId を渡した答えの頭に残りの分が出ます）`,
+    )
+  if (aiAsOf) lines.push(`AI の知識の時点: ${aiAsOf}（この回の言葉の記録に入ります）`)
+  else if (kind !== 'correction' && !probeOnly)
+    lines.push(
+      'AI の知識の時点（aiAsOf）を渡していないので、この回では下書きを置けません（下書きを置く回は aiAsOf の YYYY-MM を渡して始め直してください）',
     )
   lines.push(`この回でできる事: ${CAN_DO[kind]}`)
   if (kind === 'edition')
@@ -397,8 +418,8 @@ export const topicBeginRun: ToolHandler = async (core, args, ctx) => {
     probeOnly
       ? `次: topic_status（runId: ${runId}）で probe の表を見る`
       : collects
-        ? `次: topic_status（runId: ${runId}）で読める候補の数を見てから、選ぶ係に渡す`
-        : `次: topic_find_topics で訂正する話題を探す`,
+        ? `次: topic_status（runId: ${runId}）で信号（急上昇の語）・発表・掘り下げの候補の数を見てから、選ぶ係に渡す`
+        : `次: topic_find_words で訂正する言葉を探す`,
   )
   if (note) lines.unshift(note)
   const result: ToolResult = ok(lines.join('\n'))

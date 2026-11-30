@@ -9,7 +9,12 @@
 // - 許しが取れた社を足す時は、outlets.ts と、ここの DEFAULT_SOURCES に1行ずつ足す（docs/CONNECTOR.md の「出どころを足す時」）。
 //   terms.status は 'permitted'、permit（許しの範囲の言い換え・期限・本文の数・間・RSS を使ってよいか）を必ず持つ
 // - data の確かめは connector/test/unit/sources.test.ts（足し忘れ・矛盾を止める）
-import type { Genre, Region } from '../../../src/domain/types'
+/**
+ * 選ぶ係への手がかりの地域・ジャンル（段階3の話題の値。言葉の版で domain から消えたので、出どころの data の型としてだけここに置く。
+ * 出どころの data を作り直す塊（W5a）で hints ごと消す）
+ */
+type Region = 'jp' | 'world'
+type Genre = 'politics' | 'economy' | 'tech' | 'ai' | 'incident' | 'sports' | 'entertainment'
 
 /** 規約・RSS の利用条件・リンクの決まり・AI の方針のページ（見張り。1.7 の (10)） */
 export interface TermsPage {

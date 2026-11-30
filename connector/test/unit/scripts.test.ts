@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MAX_CONNECTIONS } from '../../../src/claude/pairing'
-import { RECORD_NORMS } from '../../../src/domain/limits'
+import { WORD_NORMS } from '../../../src/domain/limits'
 import { FAKE_OUTLET_NAMES } from '../../../src/test/fixtures/fakeOutlets'
 import { CONSENT_CAN, CONSENT_CANNOT, CONSENT_SOURCES } from '../../src/auth/consentPage'
 import { vaultConfig, workerConfig } from '../../src/config'
@@ -202,8 +202,8 @@ describe('docs/CONNECTOR.md（手順書）', () => {
   })
 
   it('接続の数と接続の要求の上限・数の門は、コードと同じ数を書く', () => {
-    expect(doc).toContain(`照合済みの下書きが${RECORD_NORMS.editionGate}本そろうまで話題を足せません`)
-    expect(doc).toContain(`照合済みが${RECORD_NORMS.editionGate}本そろってから`)
+    expect(doc).toContain(`照合済みの下書きが${WORD_NORMS.editionGate}本そろうまで話題を足せません`)
+    expect(doc).toContain(`照合済みが${WORD_NORMS.editionGate}本そろってから`)
     const a = RATE_LIMITS.authorize
     expect(MAX_CONNECTIONS).toBe(2)
     expect(doc).toContain(`接続が${MAX_CONNECTIONS}あります（同時に${MAX_CONNECTIONS}まで）`)

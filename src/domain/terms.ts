@@ -40,7 +40,8 @@ export function dictionaryOf(packs: readonly { entries: readonly TermEntry[] }[]
 
 /** 外していない語（辞書の順） */
 export function liveTerms(dict: TermDictionary): TermEntry[] {
-  return [...dict.values()].filter((e) => e.retired !== true)
+  // 形の読めない語（null・物でない値）は外した語と同じく入れない（コネクタの checkTermPack・subsetFor が、確かめる前の語も渡すため。投げない）
+  return [...dict.values()].filter((e) => typeof e === 'object' && e !== null && e.retired !== true)
 }
 
 /** key の括弧の添え字を除いた形（そろえた形。「与党（日本）」→「与党」。添え字の無い key はそろえた key のまま） */
@@ -49,9 +50,20 @@ export function keyBaseOf(key: string): string {
   return k.replace(/\s*\([^()]*\)$/, '').trim() || k
 }
 
-/** 語の表記（key の添え字を除いた形・term・別名を normalizeIdText にそろえた物。重なりを除く） */
+/**
+ * 語の表記（key の添え字を除いた形・term・別名を normalizeIdText にそろえた物。重なりを除く）。形の読めない語（別名の並びが無い・文字で
+ * ない欄・null）でも投げず、読める欄の表記だけを返す（コネクタの subsetFor・checkTermPack が、確かめる前の語も渡すため）
+ */
 export function termFormsOf(entry: Pick<TermEntry, 'key' | 'term' | 'aliases'>): string[] {
-  return [...new Set([keyBaseOf(entry.key), normalizeIdText(entry.term), ...entry.aliases.map(normalizeIdText)])].filter(Boolean)
+  const e = (typeof entry === 'object' && entry !== null ? entry : {}) as Partial<Record<'key' | 'term' | 'aliases', unknown>>
+  const aliases = Array.isArray(e.aliases) ? e.aliases.filter((a): a is string => typeof a === 'string') : []
+  return [
+    ...new Set([
+      typeof e.key === 'string' ? keyBaseOf(e.key) : '',
+      typeof e.term === 'string' ? normalizeIdText(e.term) : '',
+      ...aliases.map(normalizeIdText),
+    ]),
+  ].filter(Boolean)
 }
 
 /** 表記の重なり（断る物） */

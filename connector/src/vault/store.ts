@@ -2,12 +2,20 @@
 // DO の表は全部ここで決める（設計の 1.1・1.3・1.5・1.7・1.9。B4・B5 はこの表に書く・読むだけ）:
 // - meta: 身元（identity。更新用トークンは TOKEN_ENC_KEY で暗号化）・連携の状態（pairing）・使った連携の確かめの指紋（usedPairings）・
 //   数の記録（quota）・接続の要求の回数（rate:…）・同意の承認（consentClaims）・写しの位置（cursor・warm）・1日の行の予算（rows）など（JSON）
-// - mirror: 写し。読ませる6つの表（CLAUDE_READ_TABLES）の、表ごとの軽い行（lite。話題は出典の URL も）。全文は持たない
+// - mirror: 写し。読ませる6つの表（CLAUDE_READ_TABLES）の、表ごとの軽い行（lite。言葉は欄を選んで写した WordLite で、出典の URL・記事への
+//   道しるべは持たない）。全文は持たない
 //   （TS の記録は書き換えないので、全文を持たなくても答えられる。NS の rec・chunk・readmemo は持たない）
-// - terms・term_forms: 辞書の今の形（語ごとに1行と、そろえた表記 → termId の引く索引）。terms_next・term_forms_next は作り直しの表
-//   （日をまたいで alarm で進め、終わったら入れ替える。その間は今の表で引ける。設計の 1.9）
-// - runs: 回の覚え書き（種類・枠・窓・締め切り・期限・最後の呼び出し・候補集めの様子）。run_terms: 回に溜めた新しい語（下書きの中で書いた語）
-// - candidates: 候補（回ごと。c0001 から）。materials: 資料の控え（回ごと。本文は 12,000字まで。読んだ時刻）
+// - terms・term_forms: 辞書の今の形（語ごとに1行と、そろえた表記 → termId の引く索引。語は読み reading と、束に入れた rev（packed）も持つ）。
+//   terms_next・term_forms_next は作り直しの表（日をまたいで alarm で進め、終わったら入れ替える。その間は今の表で引ける。設計の 1.9）
+// - term_words・term_links・term_deepen（言葉の版。作り直しの設計の 2.7・2.9・4.2）: 届けた語（版の order の言葉の見出しの語。届けた日・種類・
+//   分野・人か）・届けた語 → つながる言葉・掘り下げの候補のまとめ（まだ見出しにしていない語ごとに、指した前の言葉の数・分野・最後に指された時刻）。
+//   どれも辞書の束（版と同じ commit で書く。words はその版の order の言葉だけ）が写しに入った時にだけ書く（applyDelivered。版を足せなかった回の語は
+//   「届けた」にならない）。消えない表（30日で消さない。持ち主が変わった時だけ写しと一緒に消す）
+// - guide_links: 信号の候補ごとの記事への道しるべ（題・社名・URL。3件まで。入れる時に切る・落とす）。道具の答え・誤りの文・ログに出さない
+// - runs: 回の覚え書き（種類・枠・窓・締め切り・期限・最後の呼び出し・候補集めの様子・AI の知識の時点 ai_as_of）。run_terms: 回に溜めた新しい語
+//   （下書きの中で書いた語）
+// - candidates: 候補（回ごと。c0001 から。種類 kind（signal 急上昇の語・notice 府省と Global Voices の発表・jma 気象庁）と付けたし extra）。
+//   materials: 資料の控え（回ごと。本文は 12,000字まで。読んだ時刻・人の印 person_mark）
 // - drafts: 下書き（回ごと。d:01 から。読んだ時刻・照合済みになった時刻）。run_counts: 回の数え（照合の訳の種類ごとの数・取りに行った数など）
 // - host_rules: ホストごとの robots.txt と AI の意思表示の読み（1日1回）。terms_watch: 規約のページの指紋の見張り（週1回）。
 //   source_counts: 出どころごとの数（直近14回。数だけ）。source_state: 出どころの印（一覧の作りが変わったかもしれない など）
@@ -15,11 +23,22 @@
 // - host_pace: ホストごとの「次に取ってよい時刻」（取る時刻の予約。同じ時に呼ばれた道具と alarm が同じ表を使う）
 // - probe: 試しの回の probe の表（数と番号だけ。'terms' だけ規約のページの文字）
 // - tasks: alarm のやる事の表（写しの続き・候補集めの続き・毎日の決まりの読み・気象庁の見張り・回の期限。いちばん早い物の時刻に置き直す）
-// 回の物（候補・控え・下書き・数え・新しい語・probe）は、版か作れなかった印を足した時に消し、残った物も回の期限に全部消す（回の覚え書きも）。
+// 回の物（候補・道しるべ・控え・下書き・数え・新しい語・probe）は、版か作れなかった印を足した時に消し、残った物も回の期限に全部消す（回の覚え書きも）。
 // 取り込んだ記録の写しは暗号化しない（Durable Object の保存領域はもともと暗号化されている。NS と同じ）。
 // DO の SQLite の行の書き込みは、無料プランのアカウントで1日 10万（NS と分け合う）。この Vault は1日 40,000 行の予算（RowBudget）を持ち、
-// 書いた行を数える（写し・辞書・回の物。設計の 1.9 の (3)）。
-import type { TermEntry } from '../../../src/domain/types'
+// 書いた行を数える（写し・辞書・回の物。設計の 1.9 の (3)）。索引は、届けた語の表の引き（語・日付）・つながりの引き（指された語）・掘り下げの候補の
+// 並び（上から50行だけを読む）の4つだけ（作り直しの設計の 4.8。索引1つにつき行の書き込みが1つ増える見立てで、1日 約400行）。
+import { guideArticlesOf } from '../../../src/domain/guideLinks'
+import {
+  FIELD_VALUES,
+  isOneOf,
+  WORD_KIND_VALUES,
+  type Field,
+  type GuideArticle,
+  type TermEntry,
+  type WordKind,
+  type WordSubject,
+} from '../../../src/domain/types'
 
 export type SqlValue = string | number | null
 
@@ -32,14 +51,14 @@ export interface SqlRunner {
 
 const termsTable = (name: string) =>
   `CREATE TABLE IF NOT EXISTS ${name} (term_id TEXT PRIMARY KEY, key TEXT NOT NULL, term TEXT NOT NULL, aliases TEXT NOT NULL,
-    explanation TEXT NOT NULL, as_of TEXT, rev INTEGER NOT NULL, retired INTEGER NOT NULL) WITHOUT ROWID`
+    explanation TEXT NOT NULL, as_of TEXT, rev INTEGER NOT NULL, retired INTEGER NOT NULL, reading TEXT, packed INTEGER) WITHOUT ROWID`
 const formsTable = (name: string) =>
   `CREATE TABLE IF NOT EXISTS ${name} (form TEXT NOT NULL, term_id TEXT NOT NULL, PRIMARY KEY (form, term_id)) WITHOUT ROWID`
 
 /** 後から足した列（表・列の定め。SCHEMA の CREATE にも同じ列がある） */
 const ADDED_COLUMNS: readonly (readonly [string, string])[] = [['terms_watch', 'expected TEXT']]
 
-/** 表を作る SQL（どれも主の鍵の表で、別の索引を作らない。索引も行の書き込みに数えられるため） */
+/** 表を作る SQL（主の鍵の表。別の索引は届けた語・つながり・掘り下げの4つだけ。索引も行の書き込みに数えられるため） */
 export const SCHEMA: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS mirror (name TEXT PRIMARY KEY, tbl TEXT NOT NULL, id TEXT NOT NULL, upd_us INTEGER NOT NULL,
@@ -51,19 +70,21 @@ export const SCHEMA: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, kind TEXT NOT NULL, model TEXT NOT NULL, started INTEGER NOT NULL,
     expires INTEGER NOT NULL, last_call INTEGER NOT NULL, edition_id TEXT, writer_ms INTEGER, checker_ms INTEGER, since_ms INTEGER,
     until_ms INTEGER, done INTEGER NOT NULL DEFAULT 0, probe TEXT, skip TEXT NOT NULL DEFAULT '[]', collect TEXT NOT NULL DEFAULT '{}',
-    notes TEXT NOT NULL DEFAULT '{}') WITHOUT ROWID`,
+    notes TEXT NOT NULL DEFAULT '{}', ai_as_of TEXT) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS run_terms (run_id TEXT NOT NULL, term_id TEXT NOT NULL, entry TEXT NOT NULL, draft TEXT NOT NULL,
     PRIMARY KEY (run_id, term_id)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS candidates (run_id TEXT NOT NULL, cid TEXT NOT NULL, source TEXT NOT NULL, url TEXT NOT NULL,
     title TEXT NOT NULL, published TEXT, at_ms INTEGER, tags TEXT NOT NULL DEFAULT '[]', readable INTEGER NOT NULL DEFAULT 1,
-    PRIMARY KEY (run_id, cid)) WITHOUT ROWID`,
+    kind TEXT NOT NULL DEFAULT 'notice', extra TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (run_id, cid)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS guide_links (run_id TEXT NOT NULL, cid TEXT NOT NULL, n INTEGER NOT NULL, title TEXT NOT NULL,
+    outlet_name TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY (run_id, cid, n)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS materials (run_id TEXT NOT NULL, url TEXT NOT NULL, source TEXT NOT NULL, title TEXT NOT NULL,
     published TEXT, published_note TEXT, author TEXT, via TEXT, body TEXT NOT NULL, body_chars INTEGER NOT NULL,
-    cut INTEGER NOT NULL DEFAULT 0, fetched INTEGER NOT NULL, read_at INTEGER, PRIMARY KEY (run_id, url)) WITHOUT ROWID`,
+    cut INTEGER NOT NULL DEFAULT 0, fetched INTEGER NOT NULL, read_at INTEGER, person_mark TEXT, PRIMARY KEY (run_id, url)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS drafts (run_id TEXT NOT NULL, draft_id TEXT NOT NULL, seq INTEGER NOT NULL, rank INTEGER NOT NULL,
     model TEXT NOT NULL, input TEXT NOT NULL, status TEXT NOT NULL, reject_reason TEXT, created INTEGER NOT NULL,
     updated INTEGER NOT NULL, read_at INTEGER, verified_at INTEGER, checks INTEGER NOT NULL DEFAULT 0, claims INTEGER,
-    fixed INTEGER, check_model TEXT, topic_id TEXT, PRIMARY KEY (run_id, draft_id)) WITHOUT ROWID`,
+    fixed INTEGER, check_model TEXT, topic_id TEXT, added TEXT, PRIMARY KEY (run_id, draft_id)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS run_counts (run_id TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL,
     PRIMARY KEY (run_id, key)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS host_rules (host TEXT PRIMARY KEY, day TEXT NOT NULL, state TEXT NOT NULL, crawl_delay REAL,
@@ -80,10 +101,22 @@ export const SCHEMA: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS probe (run_id TEXT NOT NULL, source TEXT NOT NULL, data TEXT NOT NULL, text TEXT,
     PRIMARY KEY (run_id, source)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS tasks (key TEXT PRIMARY KEY, at INTEGER NOT NULL, data TEXT NOT NULL DEFAULT '{}') WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS term_words (term_id TEXT NOT NULL, edition_id TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL,
+    field TEXT NOT NULL, subject TEXT NOT NULL, PRIMARY KEY (term_id, edition_id)) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS term_words_date ON term_words (date)`,
+  `CREATE TABLE IF NOT EXISTS term_links (from_id TEXT NOT NULL, to_id TEXT NOT NULL, edition_id TEXT NOT NULL,
+    PRIMARY KEY (from_id, to_id, edition_id)) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS term_links_to ON term_links (to_id)`,
+  `CREATE TABLE IF NOT EXISTS term_deepen (term_id TEXT PRIMARY KEY, refs INTEGER NOT NULL, field TEXT NOT NULL,
+    last_ref_at INTEGER NOT NULL) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS term_deepen_order ON term_deepen (refs DESC, last_ref_at)`,
 ]
 
+/** 届けた語の表（持ち主が変わった時に写しと一緒に消す。30日では消さない） */
+export const DELIVERED_TABLES = ['term_words', 'term_links', 'term_deepen'] as const
+
 /** 回の物を入れる表（版か作れなかった印を足した時・回の期限に消す。runs は期限まで残す） */
-export const RUN_ITEM_TABLES = ['candidates', 'materials', 'drafts', 'run_counts', 'run_terms', 'probe'] as const
+export const RUN_ITEM_TABLES = ['candidates', 'guide_links', 'materials', 'drafts', 'run_counts', 'run_terms', 'probe'] as const
 
 // ---------- 行の形 ----------
 
@@ -131,6 +164,11 @@ export interface RunRow {
   collect: CollectState
   /** 回の覚え書き（足した訂正・束を足したか など。B5 が書く。中身の文・題は持たない） */
   notes: Record<string, unknown>
+  /**
+   * AI の知識の時点（'YYYY-MM'。topic_begin_run の aiAsOf。回に1つで、この回の言葉の記録の aiAsOf になる。作り直しの設計の 4.3 の 0.）。
+   * 渡さずに始めた回は null で、下書きを置けない（vault/drafts.ts が断る）。表から読んだ行はいつも持つ（作る時に省いた物は null で書く）
+   */
+  aiAsOf?: string | null
 }
 
 /** 候補集めの様子 */
@@ -148,7 +186,11 @@ export interface CollectState {
   recollected?: number
 }
 
-/** 候補の1行（candidates。B4 が書く） */
+/** 候補の種類（作り直しの設計の 4.2。signal = 急上昇の語（本文の無い信号）・notice = 府省・庁と Global Voices の発表・jma = 気象庁の電文） */
+export const CANDIDATE_KINDS = ['signal', 'notice', 'jma'] as const
+export type CandidateKind = (typeof CANDIDATE_KINDS)[number]
+
+/** 候補の1行（candidates。B4・W5a が書く） */
 export interface CandidateRow {
   runId: string
   /** 'c0001' から */
@@ -165,6 +207,48 @@ export interface CandidateRow {
   tags: string[]
   /** 読める候補か（本文が短い・PDF だけなどは false。一覧には出さず、数だけ数える） */
   readable: boolean
+  /**
+   * 候補の種類（表から読んだ行はいつも持つ。書く時に省いた物は 'notice'）。signal の title は急上昇の語、url は急上昇の一覧のページ
+   * （記事の URL ではない。記事への道しるべは guide_links にだけ置く）
+   */
+  kind?: CandidateKind
+  /**
+   * 付けたし（JSON。信号: pubDate（配信の文字）・traffic（検索の数の段の文字）・geo・key（NFKC でそろえた語）。発表: 今は無い）。
+   * 作り手の印・記事の件数・出来事の印は持たない（作り直しの設計の 4.2）
+   */
+  extra?: Record<string, unknown>
+}
+
+/** 届けた語の1行（term_words。版を足せた時だけ書く） */
+export interface DeliveredRow {
+  termId: string
+  editionId: string
+  /** 版の日付（'YYYY-MM-DD'。日本時間） */
+  date: string
+  kind: WordKind
+  field: Field
+  subject: WordSubject
+}
+
+/** 届けた言葉の形（term_words・term_links・term_deepen を書く元。辞書の束の words と、写しの言葉の subject） */
+export interface DeliveredWord {
+  termId: string
+  kind: WordKind
+  field: Field
+  subject: WordSubject
+  /** つながる言葉の termId */
+  related: readonly string[]
+}
+
+/** 掘り下げの候補の1行（term_deepen） */
+export interface DeepenRow {
+  termId: string
+  /** 指した前の言葉（届けた語）の数（同じ前の語からは1回） */
+  refs: number
+  /** 最後に指した前の言葉の分野 */
+  field: Field
+  /** 最後に指された時刻（ms。辞書の束を作った時刻） */
+  lastRefAt: number
 }
 
 /** 資料の控えの1行（materials。B4 が書く） */
@@ -188,7 +272,20 @@ export interface MaterialRow {
   fetched: number
   /** topic_read_article が読んだ時刻（読んでいなければ null。読んでいない資料は出典にできない） */
   readAt: number | null
+  /**
+   * 人の印（〔問F〕。作り直しの設計の 4.2・4.4）: 控えを読んだ時に、控えだけで決まる印（辞典の分類で人と読める 'wiki-category'・P31 が人の
+   * 'wikidata-human'。W5d が書く）。'notice-name'（府省の発表の控えで、見出しの語が本文に出ている）は見出しの語で決まるので、下書きを置く時に
+   * vault/drafts.ts が見出しの語で確かめる（ここに 'notice-name' があっても、見出しの語が本文に無ければ印にしない）。省いて書くと、前の印を残す
+   */
+  personMark?: PersonMark | null
 }
+
+/** 人の印の値（materials.person_mark。作り直しの設計の 4.2） */
+export const PERSON_MARK_VALUES = ['notice-name', 'wiki-category', 'wikidata-human'] as const
+export type PersonMark = (typeof PERSON_MARK_VALUES)[number]
+
+/** 人の印の値か（知らない値は印にしない） */
+export const isPersonMark = (v: unknown): v is PersonMark => (PERSON_MARK_VALUES as readonly unknown[]).includes(v)
 
 /** 下書きの状態 */
 export type DraftStatus = 'pending' | 'verified' | 'rejected'
@@ -203,7 +300,7 @@ export interface DraftRow {
   rank: number
   /** 書いた係のモデル */
   model: string
-  /** 入力（TopicDraftInput の JSON。照合で直した後の物） */
+  /** 入力（WordDraftInput の JSON。照合で直した後の物） */
   input: string
   status: DraftStatus
   rejectReason: string | null
@@ -223,8 +320,13 @@ export interface DraftRow {
   claims: number | null
   fixed: number | null
   checkModel: string | null
-  /** 足した話題の id（足した後） */
+  /** 足した言葉の id（足した後） */
   topicId: string | null
+  /**
+   * 足した言葉の形の覚え（topic_add_words が書いた言葉の一部。版の辞書の束・届けた語・AI の知識の数に使う。tools/write.ts の AddedFacts）。
+   * 足す前は null（置く・照合では書かない。表から読んだ行はいつも持つ）
+   */
+  added?: string | null
 }
 
 /** ホストの決まりの読み（host_rules。B4 が書く） */
@@ -315,19 +417,28 @@ const toRun = (r: Db): RunRow => ({
   skip: json<string[]>(r.skip, []),
   collect: json<CollectState>(r.collect, {}),
   notes: json<Record<string, unknown>>(r.notes, {}),
+  aiAsOf: str(r.ai_as_of),
 })
 
-const toCandidate = (r: Db): CandidateRow => ({
-  runId: String(r.run_id),
-  cid: String(r.cid),
-  source: String(r.source),
-  url: String(r.url),
-  title: String(r.title),
-  published: str(r.published),
-  atMs: num(r.at_ms),
-  tags: json<string[]>(r.tags, []),
-  readable: Boolean(Number(r.readable)),
-})
+const isCandidateKind = (v: unknown): v is CandidateKind => (CANDIDATE_KINDS as readonly unknown[]).includes(v)
+
+const toCandidate = (r: Db): CandidateRow => {
+  const extra = json<unknown>(r.extra, {})
+  return {
+    runId: String(r.run_id),
+    cid: String(r.cid),
+    source: String(r.source),
+    url: String(r.url),
+    title: String(r.title),
+    published: str(r.published),
+    atMs: num(r.at_ms),
+    tags: json<string[]>(r.tags, []),
+    readable: Boolean(Number(r.readable)),
+    // 知らない種類の行は 'notice' と読まない（拾ったきっかけの組み立てが、形の読めない控えとして断る）
+    kind: isCandidateKind(r.kind) ? r.kind : (String(r.kind) as CandidateKind),
+    extra: extra && typeof extra === 'object' && !Array.isArray(extra) ? (extra as Record<string, unknown>) : {},
+  }
+}
 
 const toMaterial = (r: Db): MaterialRow => ({
   runId: String(r.run_id),
@@ -343,6 +454,7 @@ const toMaterial = (r: Db): MaterialRow => ({
   cut: Boolean(Number(r.cut)),
   fetched: Number(r.fetched),
   readAt: num(r.read_at),
+  personMark: isPersonMark(r.person_mark) ? r.person_mark : null,
 })
 
 const toDraft = (r: Db): DraftRow => ({
@@ -363,6 +475,7 @@ const toDraft = (r: Db): DraftRow => ({
   fixed: num(r.fixed),
   checkModel: str(r.check_model),
   topicId: str(r.topic_id),
+  added: str(r.added),
 })
 
 const toEntry = (r: Db): TermEntry => {
@@ -376,8 +489,18 @@ const toEntry = (r: Db): TermEntry => {
     rev: Number(r.rev),
   }
   if (Number(r.retired)) e.retired = true
+  if (typeof r.reading === 'string') e.reading = r.reading
   return e
 }
+
+const toDelivered = (r: Db): DeliveredRow => ({
+  termId: String(r.term_id),
+  editionId: String(r.edition_id),
+  date: String(r.date),
+  kind: (isOneOf(WORD_KIND_VALUES, r.kind) ? r.kind : 'trend') as WordKind,
+  field: (isOneOf(FIELD_VALUES, r.field) ? r.field : 'society') as Field,
+  subject: (r.subject === 'person' ? 'person' : 'term') as WordSubject,
+})
 
 // ---------- 1日の行の予算 ----------
 
@@ -585,9 +708,23 @@ export class MirrorStore {
     return out
   }
 
-  /** 写しを消す（持ち主が変わった時。辞書の今の形・作り直しの表も） */
+  /** 写しの、名前が prefix で始まる行（名前の順。'topics:{版の id}-' でその版の言葉の写し） */
+  mirrorRowsWithPrefix(tbl: string, prefix: string): MirrorRow[] {
+    return this.sql
+      .all<Db>(
+        'SELECT * FROM mirror WHERE tbl = ? AND name >= ? AND substr(name, 1, ?) = ? ORDER BY name',
+        tbl,
+        prefix,
+        prefix.length,
+        prefix,
+      )
+      .map(toMirror)
+  }
+
+  /** 写しを消す（持ち主が変わった時。辞書の今の形・作り直しの表・届けた語の表も） */
   clearMirror(): void {
-    for (const t of ['mirror', 'terms', 'term_forms', 'terms_next', 'term_forms_next']) this.#delete(t, '1 = 1')
+    for (const t of ['mirror', 'terms', 'term_forms', 'terms_next', 'term_forms_next', ...DELIVERED_TABLES])
+      this.#delete(t, '1 = 1')
   }
 
   // ---------- 辞書の今の形（dictionary.ts が使う） ----------
@@ -602,10 +739,13 @@ export class MirrorStore {
   putTerm(entry: TermEntry, oldForms: readonly string[], newForms: readonly string[], next = false): number {
     const terms = next ? 'terms_next' : 'terms'
     const forms = next ? 'term_forms_next' : 'term_forms'
+    // 辞書の今の形は辞書の束からだけ作るので、書いた rev がそのまま束に入れた rev（packed）
     this.sql.run(
-      `INSERT INTO ${terms} (term_id, key, term, aliases, explanation, as_of, rev, retired) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO ${terms} (term_id, key, term, aliases, explanation, as_of, rev, retired, reading, packed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(term_id) DO UPDATE SET key = excluded.key, term = excluded.term, aliases = excluded.aliases,
-         explanation = excluded.explanation, as_of = excluded.as_of, rev = excluded.rev, retired = excluded.retired`,
+         explanation = excluded.explanation, as_of = excluded.as_of, rev = excluded.rev, retired = excluded.retired,
+         reading = excluded.reading, packed = excluded.packed`,
       entry.termId,
       entry.key,
       entry.term,
@@ -614,6 +754,8 @@ export class MirrorStore {
       entry.asOf,
       entry.rev,
       entry.retired === true ? 1 : 0,
+      typeof entry.reading === 'string' ? entry.reading : null,
+      entry.rev,
     )
     let n = 1
     const keep = new Set(newForms)
@@ -629,6 +771,12 @@ export class MirrorStore {
         n += 1
       }
     return n
+  }
+
+  /** 束に入れた rev（今の表。辞書に無い語は 0。束の語に入れるかを決める: 作り直しの設計の 2.7） */
+  packedRev(termId: string): number {
+    const r = this.sql.all<{ packed: number | null }>('SELECT packed FROM terms WHERE term_id = ?', termId)[0]
+    return r && r.packed !== null ? Number(r.packed) : 0
   }
 
   /** その表記を持つ語の id（外していない語だけ。索引は外していない語だけを持つ） */
@@ -671,7 +819,7 @@ export class MirrorStore {
   putRun(r: RunRow): void {
     this.sql.run(
       `INSERT INTO runs (run_id, kind, model, started, expires, last_call, edition_id, writer_ms, checker_ms, since_ms, until_ms, done,
-         probe, skip, collect, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         probe, skip, collect, notes, ai_as_of) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.runId,
       r.kind,
       r.model,
@@ -688,6 +836,7 @@ export class MirrorStore {
       JSON.stringify(r.skip),
       JSON.stringify(r.collect),
       JSON.stringify(r.notes),
+      r.aiAsOf ?? null,
     )
     this.countRows(1)
   }
@@ -772,9 +921,11 @@ export class MirrorStore {
     this.transaction(() => {
       for (const r of rows)
         this.sql.run(
-          `INSERT INTO candidates (run_id, cid, source, url, title, published, at_ms, tags, readable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO candidates (run_id, cid, source, url, title, published, at_ms, tags, readable, kind, extra)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(run_id, cid) DO UPDATE SET source = excluded.source, url = excluded.url, title = excluded.title,
-             published = excluded.published, at_ms = excluded.at_ms, tags = excluded.tags, readable = excluded.readable`,
+             published = excluded.published, at_ms = excluded.at_ms, tags = excluded.tags, readable = excluded.readable,
+             kind = excluded.kind, extra = excluded.extra`,
           r.runId,
           r.cid,
           r.source,
@@ -784,6 +935,8 @@ export class MirrorStore {
           r.atMs,
           JSON.stringify(r.tags),
           r.readable ? 1 : 0,
+          r.kind ?? 'notice',
+          JSON.stringify(r.extra ?? {}),
         )
     })
     this.countRows(rows.length)
@@ -802,16 +955,189 @@ export class MirrorStore {
     return this.#count(`SELECT COUNT(*) AS n FROM candidates WHERE run_id = ?${readableOnly ? ' AND readable = 1' : ''}`, runId)
   }
 
+  // ---------- 記事への道しるべ（guide_links。信号の候補ごと。道具の答え・誤りの文・ログに出さない） ----------
+
+  /**
+   * 信号の候補の道しるべを入れる（前の物は置き換える）。題 200字・社名 60字で切り、URL が決まり（guideLinkUrl）に外れる物・題か社名の無い物は
+   * 落とし、3件まで（src/domain/guideLinks.ts の guideArticlesOf。checkWord で落ちる値を表に残さない）。入れた件数を返す（答えには出さない）
+   */
+  putGuideLinks(runId: string, cid: string, raw: unknown): number {
+    const list = guideArticlesOf(raw)
+    let n = 0
+    this.transaction(() => {
+      n += this.#delete('guide_links', 'run_id = ? AND cid = ?', runId, cid)
+      list.forEach((a, i) =>
+        this.sql.run(
+          'INSERT INTO guide_links (run_id, cid, n, title, outlet_name, url) VALUES (?, ?, ?, ?, ?, ?)',
+          runId,
+          cid,
+          i,
+          a.title,
+          a.outletName,
+          a.url,
+        ),
+      )
+    })
+    this.countRows(list.length)
+    return list.length
+  }
+
+  /** 信号の候補の道しるべ（入れた順。無ければ []） */
+  guideLinks(runId: string, cid: string): GuideArticle[] {
+    return this.sql
+      .all<{
+        title: string
+        outlet_name: string
+        url: string
+      }>('SELECT title, outlet_name, url FROM guide_links WHERE run_id = ? AND cid = ? ORDER BY n', runId, cid)
+      .map((r) => ({ title: String(r.title), outletName: String(r.outlet_name), url: String(r.url) }))
+  }
+
+  // ---------- 届けた語（term_words・term_links・term_deepen。作り直しの設計の 2.7・2.9・4.2） ----------
+
+  /**
+   * 版を足せた時（辞書の束が写しに入った時）に、届けた語・つながり・掘り下げの候補を書く（同じ束を2回当てても同じ形。呼ぶ側のトランザクションの
+   * 中で）。words は版の order の言葉（見出しの語・種類・分野・人か・つながる言葉）。掘り下げの候補は、つながる言葉のうちまだ見出しにしていない語
+   * ごとに、新しく指した前の言葉の数だけ refs を上げ（同じ前の語からは1回）、届けた語は候補から消す。書いた行の数を返す（数えるのも ここ）。
+   * 同じ版の同じ語の行がもうある時は、人か（subject）だけを人の側に倒して直す（写しの取り込みが、その版の言葉の写しが無いまま 'term' で先に
+   * 書いた後に、足した時の形の 'person' を当てた時。芸能・スポーツの人の週の数を少なく数えないため。人から語へは戻さない）
+   */
+  applyDelivered(editionId: string, date: string, at: number, words: readonly DeliveredWord[]): number {
+    let n = 0
+    const run = (sql: string, ...params: SqlValue[]) => {
+      this.sql.run(sql, ...params)
+      n += 1
+    }
+    for (const w of words) {
+      const had = this.sql.all<{ subject: string }>(
+        'SELECT subject FROM term_words WHERE term_id = ? AND edition_id = ?',
+        w.termId,
+        editionId,
+      )[0]
+      if (!had)
+        run(
+          'INSERT INTO term_words (term_id, edition_id, date, kind, field, subject) VALUES (?, ?, ?, ?, ?, ?)',
+          w.termId,
+          editionId,
+          date,
+          w.kind,
+          w.field,
+          w.subject,
+        )
+      else if (w.subject === 'person' && had.subject !== 'person')
+        run("UPDATE term_words SET subject = 'person' WHERE term_id = ? AND edition_id = ?", w.termId, editionId)
+      if (this.#count('SELECT COUNT(*) AS n FROM term_deepen WHERE term_id = ?', w.termId))
+        run('DELETE FROM term_deepen WHERE term_id = ?', w.termId)
+    }
+    for (const w of words)
+      for (const to of new Set(w.related)) {
+        if (to === w.termId) continue
+        const linked = this.#count('SELECT COUNT(*) AS n FROM term_links WHERE from_id = ? AND to_id = ?', w.termId, to)
+        const here = this.#count(
+          'SELECT COUNT(*) AS n FROM term_links WHERE from_id = ? AND to_id = ? AND edition_id = ?',
+          w.termId,
+          to,
+          editionId,
+        )
+        if (!here) run('INSERT INTO term_links (from_id, to_id, edition_id) VALUES (?, ?, ?)', w.termId, to, editionId)
+        if (this.#count('SELECT COUNT(*) AS n FROM term_words WHERE term_id = ?', to)) continue
+        if (!linked)
+          run(
+            `INSERT INTO term_deepen (term_id, refs, field, last_ref_at) VALUES (?, 1, ?, ?)
+             ON CONFLICT(term_id) DO UPDATE SET refs = term_deepen.refs + 1, field = excluded.field,
+               last_ref_at = MAX(term_deepen.last_ref_at, excluded.last_ref_at)`,
+            to,
+            w.field,
+            at,
+          )
+      }
+    this.countRows(n)
+    return n
+  }
+
+  /**
+   * その語を見出しとして届けた、いちばん新しい行（無ければ null）。before は版の id（'YYYY-MM-DD-12'。その版より前の版だけ。同じ日の
+   * 12:00版も前に入る）か日付（'YYYY-MM-DD'。その日より前だけ）
+   */
+  lastDelivered(termId: string, before?: string): DeliveredRow | null {
+    const r = this.sql.all<Db>(
+      `SELECT * FROM term_words WHERE term_id = ?${beforeClause(before)} ORDER BY date DESC, edition_id DESC LIMIT 1`,
+      ...(before ? [termId, before] : [termId]),
+    )[0]
+    return r ? toDelivered(r) : null
+  }
+
+  /** その語を見出しとして届けた種類（いま話題・定番。before は lastDelivered と同じ。届けていなければ空） */
+  deliveredKinds(termId: string, before?: string): Set<WordKind> {
+    const rows = this.sql.all<{ kind: string }>(
+      `SELECT DISTINCT kind FROM term_words WHERE term_id = ?${beforeClause(before)}`,
+      ...(before ? [termId, before] : [termId]),
+    )
+    return new Set(rows.map((r) => r.kind).filter((k): k is WordKind => isOneOf(WORD_KIND_VALUES, k)))
+  }
+
+  /** from〜to（どちらも含む。'YYYY-MM-DD'）に届けた、芸能・スポーツの人（subject person・field culture）の数（term_id の重なりを除く） */
+  deliveredCulturePeople(from: string, to: string): number {
+    return this.#count(
+      "SELECT COUNT(DISTINCT term_id) AS n FROM term_words WHERE subject = 'person' AND field = 'culture' AND date >= ? AND date <= ?",
+      from,
+      to,
+    )
+  }
+
+  /** 分野ごとの、最後に見出しとして届けた日（届けていない分野は入らない） */
+  fieldLastDates(): Partial<Record<Field, string>> {
+    const out: Partial<Record<Field, string>> = {}
+    for (const r of this.sql.all<{ field: string; d: string }>('SELECT field, MAX(date) AS d FROM term_words GROUP BY field'))
+      if (isOneOf(FIELD_VALUES, r.field)) out[r.field] = String(r.d)
+    return out
+  }
+
+  /** 掘り下げの候補（指した前の言葉の数の多い順・同じ数は最後に指された時刻の古い順。上から limit 行だけを読む） */
+  deepenRows(limit = 50): DeepenRow[] {
+    return this.sql
+      .all<Db>('SELECT term_id, refs, field, last_ref_at FROM term_deepen ORDER BY refs DESC, last_ref_at LIMIT ?', limit)
+      .map((r) => ({
+        termId: String(r.term_id),
+        refs: Number(r.refs),
+        field: (isOneOf(FIELD_VALUES, r.field) ? r.field : 'society') as Field,
+        lastRefAt: Number(r.last_ref_at),
+      }))
+  }
+
+  /** その語をつながる言葉に持つ前の言葉（届けた語）の termId（新しい版の順。limit まで） */
+  linkFroms(toId: string, limit = 3): string[] {
+    return this.sql
+      .all<{
+        from_id: string
+      }>(
+        'SELECT from_id, MAX(edition_id) AS e FROM term_links WHERE to_id = ? GROUP BY from_id ORDER BY e DESC, from_id LIMIT ?',
+        toId,
+        limit,
+      )
+      .map((r) => String(r.from_id))
+  }
+
+  /** 届けた語の表の行の数（テスト・状態の確かめ用） */
+  deliveredCounts(): { words: number; links: number; deepen: number } {
+    return {
+      words: this.#count('SELECT COUNT(*) AS n FROM term_words'),
+      links: this.#count('SELECT COUNT(*) AS n FROM term_links'),
+      deepen: this.#count('SELECT COUNT(*) AS n FROM term_deepen'),
+    }
+  }
+
   // ---------- 資料の控え ----------
 
   putMaterial(r: MaterialRow): void {
     this.sql.run(
-      `INSERT INTO materials (run_id, url, source, title, published, published_note, author, via, body, body_chars, cut, fetched, read_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO materials (run_id, url, source, title, published, published_note, author, via, body, body_chars, cut, fetched, read_at,
+         person_mark) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(run_id, url) DO UPDATE SET source = excluded.source, title = excluded.title, published = excluded.published,
          published_note = excluded.published_note, author = excluded.author, via = excluded.via, body = excluded.body,
          body_chars = excluded.body_chars, cut = excluded.cut, fetched = excluded.fetched,
-         read_at = COALESCE(materials.read_at, excluded.read_at)`,
+         read_at = COALESCE(materials.read_at, excluded.read_at),
+         person_mark = CASE WHEN ? THEN excluded.person_mark ELSE materials.person_mark END`,
       r.runId,
       r.url,
       r.source,
@@ -825,6 +1151,9 @@ export class MirrorStore {
       r.cut ? 1 : 0,
       r.fetched,
       r.readAt,
+      isPersonMark(r.personMark) ? r.personMark : null,
+      // 印を渡さずに書き直した時（読み直し・前の回の控えの写し）は、前の印を残す
+      r.personMark === undefined ? 0 : 1,
     )
     this.countRows(1)
   }
@@ -854,11 +1183,11 @@ export class MirrorStore {
   putDraft(d: DraftRow): void {
     this.sql.run(
       `INSERT INTO drafts (run_id, draft_id, seq, rank, model, input, status, reject_reason, created, updated, read_at, verified_at,
-         checks, claims, fixed, check_model, topic_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         checks, claims, fixed, check_model, topic_id, added) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(run_id, draft_id) DO UPDATE SET seq = excluded.seq, rank = excluded.rank, model = excluded.model,
          input = excluded.input, status = excluded.status, reject_reason = excluded.reject_reason, updated = excluded.updated,
          read_at = excluded.read_at, verified_at = excluded.verified_at, checks = excluded.checks, claims = excluded.claims,
-         fixed = excluded.fixed, check_model = excluded.check_model, topic_id = excluded.topic_id`,
+         fixed = excluded.fixed, check_model = excluded.check_model, topic_id = excluded.topic_id, added = excluded.added`,
       d.runId,
       d.draftId,
       d.seq,
@@ -876,6 +1205,8 @@ export class MirrorStore {
       d.fixed,
       d.checkModel,
       d.topicId,
+      // 足した言葉の形の覚えは、足した言葉の id と組みで持つ（置き換え・照合では消える）
+      d.topicId !== null ? (d.added ?? null) : null,
     )
     this.countRows(1)
   }
@@ -1149,6 +1480,12 @@ export class MirrorStore {
     const r = this.sql.all<{ at: number | null }>('SELECT MIN(at) AS at FROM tasks')[0]
     return r && r.at !== null ? Number(r.at) : null
   }
+}
+
+/** 届けた語の表の「前」の絞り（版の id ならその版より前の版、日付ならその日より前。無ければ絞らない） */
+function beforeClause(before: string | undefined): string {
+  if (!before) return ''
+  return /^\d{4}-\d{2}-\d{2}-(?:12|20)$/.test(before) ? ' AND edition_id < ?' : ' AND date < ?'
 }
 
 function toMirror(r: Db): MirrorRow {

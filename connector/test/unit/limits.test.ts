@@ -1,9 +1,10 @@
 // 上限（設計の 1.6・1.9・1.11）: DO の SQLite の1日の行の予算（40,000。UTC の日）と、3年分の作り物の辞書の作り直しが1日の予算の中で
 // 進み（日をまたいで続け）、その途中も今の表で引けること。書き込みの表と json の上限（作るだけ・表ごとの上限・id の形）・
-// 100件ずつの組・答えの長さ（10万字・1回 12,000字）
-import { describe, expect, it } from 'vitest'
-import { termIdOf } from '../../../src/domain/ids'
+// 100件ずつの組・答えの長さ（10万字・1回 12,000字）・言葉の版の版（また話題に 2行）と辞書の束（7語ぶん）が json の上限に収まる（W4b）
+import { describe, expect, it, vi } from 'vitest'
+import { termIdOf, termPackIdOf } from '../../../src/domain/ids'
 import { RECORD_LIMITS } from '../../../src/domain/limits'
+import { checkEdition, checkTermPack } from '../../../src/domain/validate'
 import { dictionaryOf, liveTerms } from '../../../src/domain/terms'
 import type { TermEntry } from '../../../src/domain/types'
 import { makeFakeEdition } from '../../../src/test/fixtures/fakeEditions'
@@ -17,6 +18,9 @@ import { drainAlarms, makeCore, OWNER, pairedCore } from '../support/harness'
 import { nodeSql } from '../support/nodeSql'
 
 const DAY = 24 * 3_600_000
+
+// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
+vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 describe('1日の行の予算（DO の SQLite）', () => {
   it('40,000 行まで数え、超える書き込みは断る。UTC の 0時に戻る。数は meta に書き戻す（作り直した DO も同じ数から）', () => {
@@ -148,6 +152,50 @@ describe('書き込み（作るだけ）', () => {
     expect(() => prepareWrite(core.fs, OWNER, { table: 'editions', record: big })).toThrow(
       `上限は ${RECORD_LIMITS.json.editions.toLocaleString('ja-JP')}字`,
     )
+  })
+
+  it('言葉の版の版（また話題に 2行・各欄の上限いっぱい）と辞書の束（7語 × 見出しとつながる言葉8語・上限いっぱい）は json の上限に収まる', () => {
+    const { core } = makeCore(new FakeFirebase())
+    const L = RECORD_LIMITS.word
+    const P = RECORD_LIMITS.termPack
+    const e = makeFakeEdition({ date: '2026-11-19', slot: '12', seed: 'big' })
+    const again = [0, 1].map((i) => ({
+      termId: termIdOf(`作り物の語${i}`),
+      term: 'あ'.repeat(L.word),
+      oneLine: 'い'.repeat(L.oneLine),
+      wordId: null,
+      at: '2026-11-19T09:30+09:00',
+      articles: Array.from({ length: L.articles }, (_, k) => ({
+        title: 'う'.repeat(L.articleTitle),
+        outletName: 'え'.repeat(L.articleOutlet),
+        url: `https://example.com/${String(k).repeat(L.articleUrl - 21)}`.slice(0, L.articleUrl),
+      })),
+    }))
+    const edition = { ...e.edition, again }
+    expect(checkEdition(edition).errors).toEqual([])
+    expect(() => prepareWrite(core.fs, OWNER, { table: 'editions', record: edition })).not.toThrow()
+    const entries = Array.from({ length: 7 * 9 }, (_, i) => {
+      const key = `作り物の大きな語${i}`.padEnd(P.key, 'お')
+      return {
+        termId: termIdOf(key),
+        key,
+        term: 'か'.repeat(P.term),
+        aliases: Array.from({ length: P.aliases }, (_, k) => `${'き'.repeat(P.alias - 3)}${i}-${k}`.slice(0, P.alias)),
+        explanation: 'く'.repeat(P.explanation),
+        asOf: '2026-11',
+        rev: 1,
+        reading: 'け'.repeat(P.reading),
+      }
+    })
+    const words = Array.from({ length: 7 }, (_, i) => ({
+      termId: entries[i * 9].termId,
+      kind: 'trend' as const,
+      field: 'society' as const,
+      related: entries.slice(i * 9 + 1, i * 9 + 9).map((x) => x.termId),
+    }))
+    const pack = { ...e.termPack, id: termPackIdOf(e.termPack.editionId, entries), entries, words }
+    expect(checkTermPack(pack).errors.filter((x) => x.code !== 'overlap')).toEqual([])
+    expect(() => prepareWrite(core.fs, OWNER, { table: 'termPacks', record: pack })).not.toThrow()
   })
 
   it('100件ずつの組（最後の組が小さくならない）', () => {

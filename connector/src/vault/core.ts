@@ -36,7 +36,7 @@ import { fail, headLine, withHead, type RunDeadlines, type ToolResult } from './
 import { topicCheckDraft, topicGetDraft, topicGetGuide, topicListDrafts, topicSaveDraft } from './tools/drafts'
 import { FETCH_WORK, topicListCandidates, topicReadArticle } from './tools/fetch'
 import { statusDetails, topicListRecent, topicLookupTerms } from './tools/read'
-import { topicAddCorrection, topicAddEdition, topicAddEditionFail, topicAddTopics, topicFindTopics } from './tools/write'
+import { topicAddCorrection, topicAddEdition, topicAddEditionFail, topicAddWords, topicFindWords } from './tools/write'
 import { fromFields, timestampMillis, type Timestamp } from './values'
 import { EncodeError, groups, prepareWrite, type PreparedWrite, type WritableRecord } from './writer'
 
@@ -129,7 +129,7 @@ export type AddBuild = { ok: true; records: WritableRecord[] } | { ok: false; re
 export type AddOutcome = { ok: true; created: Set<string>; failed?: string } | { ok: false; result: ToolResult }
 
 export interface AddOptions {
-  /** 書き込みの日枠のうち、この呼び出しが使わずに残しておく数（話題・版・辞書の束は WRITE_RESERVE。作れなかった印・訂正は 0） */
+  /** 書き込みの日枠のうち、この呼び出しが使わずに残しておく数（言葉・版・辞書の束は WRITE_RESERVE。作れなかった印・訂正は 0） */
   reserve?: number
 }
 
@@ -177,7 +177,7 @@ export type ToolHandler = (core: VaultCore, args: Record<string, unknown>, ctx: 
 /**
  * ツールの振り分け（名前 → 中身。設計の 1.2 の表の 16 の道具）。topic_status は連携していない時にも答えるので、callTool の始めで
  * 別に扱う（ここには入れない。NS の novel_status と同じ）。中身の置き場: 回を始める（runs.ts）・読む道具（tools/read.ts）・取りに行く
- * 道具（tools/fetch.ts。B4）・下書きと決まりの文（tools/drafts.ts。B5）・足す道具と訂正する話題を探す（tools/write.ts。B5）
+ * 道具（tools/fetch.ts。B4）・下書きと決まりの文（tools/drafts.ts。B5）・足す道具と訂正する言葉を探す（tools/write.ts。B5・W4b）
  */
 export const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
   topic_get_guide: topicGetGuide,
@@ -185,13 +185,13 @@ export const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
   topic_read_article: topicReadArticle,
   topic_list_recent: topicListRecent,
   topic_lookup_terms: topicLookupTerms,
-  topic_find_topics: topicFindTopics,
+  topic_find_words: topicFindWords,
   topic_list_drafts: topicListDrafts,
   topic_get_draft: topicGetDraft,
   topic_begin_run: topicBeginRun,
   topic_save_draft: topicSaveDraft,
   topic_check_draft: topicCheckDraft,
-  topic_add_topics: topicAddTopics,
+  topic_add_words: topicAddWords,
   topic_add_edition: topicAddEdition,
   topic_add_edition_fail: topicAddEditionFail,
   topic_add_correction: topicAddCorrection,

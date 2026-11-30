@@ -1,9 +1,14 @@
-// 機械の照らし（設計の 4.7 の「機械の照らし」。vault/numbersCheck.ts）: 全角・半角・桁の区切り・「万」「億」と数字の組み合わせ・和暦と西暦の
-// 日付をそろえて、資料の本文に見当たらない数字と日付を、欄の道つきで並べる（直しはしない）。作り物の文だけ
-import { describe, expect, it } from 'vitest'
-import { haystackKeys, missingNumbers, numberTokens } from '../../src/vault/numbersCheck'
-import { draftInput } from '../support/drafts'
+// 機械の照らし（作り直しの設計の 4.4 の「確かめる所」。vault/numbersCheck.ts）: 全角・半角・桁の区切り・「万」「億」と数字の組み合わせ・和暦と
+// 西暦の日付をそろえる。1段目は出典つきの文（いま世界では の checked の文）だけを、その文の refs の控えで照らす（ほかの欄・ほかの控えは
+// 見ない）。2段目は AI の知識で書いた欄（by が ai・mixed の どういうもの？・なぜ大事？、いま世界では の ai の文、AI の見方）の数字・日付の
+// 一覧。3段目（写しの疑い）は入口だけ（辞典の控えが無い間は何もしない）。直しはしない。作り物の文だけ
+import { describe, expect, it, vi } from 'vitest'
+import type { WordDraftInput } from '../../../src/domain/input'
+import { aiFields, aiNumbers, copySuspects, haystackKeys, missingNumbers, numberTokens } from '../../src/vault/numbersCheck'
+import { draftInput, fill } from '../support/drafts'
 
+// support/drafts が読む Vault の部品のうち、決まりの文（guide/select.ts）は W4c まで読み込みで落ちるので差し替える
+vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 const keysOf = (text: string) => numberTokens(text).map((t) => t.need)
 
 describe('数字と日付をそろえる', () => {
@@ -42,36 +47,102 @@ describe('数字と日付をそろえる', () => {
   })
 })
 
-describe('見当たらない数字と日付（確かめる所）', () => {
+describe('1段目: 出典つきの文の数字と日付で、その文の refs の控えに見当たらない物', () => {
   const body = '〇〇市は令和8年11月15日、作り物の橋の長さを320メートルにすると決めた。費用は3万2,000円。渋滞は2割ほど減る見通し。'
+  const other = '△△町は令和8年11月16日、作り物の道の長さを450メートルにすると決めた。'
+  const texts = new Map([
+    ['c0001', [body]],
+    ['c0002', [other]],
+  ])
+  const textsOf = (ref: string) => texts.get(ref) ?? []
 
-  it('資料の本文に見当たらない物だけを、欄の道つき・下書きの文字のままで並べる（同じ欄の同じ文字は1つ）', () => {
+  it('checked の文だけを、その文の refs の控えで照らす（欄の道つき・下書きの文字のまま・同じ欄の同じ文字は1つ）', () => {
     const input = draftInput(1, {
-      headline: '作り物の橋の長さは330メートルに',
-      summary:
-        '〇〇市は2026年11月15日、作り物の橋の長さを320メートルにした。費用は32,000円。渋滞は3割、さらに3割ほど減る見通し。',
-      timeline: [
-        { when: '2026-11-15', text: '橋の長さを決めた' },
-        { when: '2026-11-16', text: '費用を４万５，０００円とした' },
+      what: '作り物の橋の長さは330メートルと決まった言葉です。',
+      why: '作り物の費用は4万円ほどといわれます。',
+      now: [
+        {
+          t: 'checked',
+          text: '〇〇市は2026年11月15日、橋の長さを320メートルにした。費用は32,000円。渋滞は3割、さらに3割ほど減る。',
+          refs: ['c0001'],
+        },
+        { t: 'checked', text: '△△町は11月16日に、作り物の道の長さを320メートルにした。', refs: ['c0002'] },
+        { t: 'ai', text: '作り物の橋は999メートルが多いといわれます。' },
+        { t: 'point' },
       ],
-      soWhat: { life: null, system: null, world: null, whyNews: null },
-      conclusion: { label: 'settled', note: '作り物の補足', breaking: false },
-      rankReason: '作り物の理由 99本',
-      unverified: ['作り物の点 77件'],
     })
-    expect(missingNumbers(input, [body])).toEqual([
-      { path: 'headline', text: '330' },
-      { path: 'summary', text: '3' },
-      { path: 'timeline.1.when', text: '2026-11-16' },
-      { path: 'timeline.1.text', text: '４万５，０００' },
+    expect(missingNumbers(input, textsOf)).toEqual([
+      { path: 'now.0.text', text: '3' },
+      // 2つ目の文は c0002 だけで照らす（c0001 の 320 は見ない）
+      { path: 'now.1.text', text: '320' },
     ])
   })
 
+  it('refs の無い控え・引けない控えは、何も見当たらない', () => {
+    const input = draftInput(1, {
+      now: [{ t: 'checked', text: '〇〇市は320メートルにした。', refs: ['c0009'] }, { t: 'point' }],
+    })
+    expect(missingNumbers(input, textsOf)).toEqual([{ path: 'now.0.text', text: '320' }])
+  })
+
   it('下書きが年月日で、資料が月日だけでも、月日が合えば見当たる事にする（年まで確かめるのは照合の係）', () => {
-    const input = draftInput(1, { summary: '作り物の会議は2026年11月20日に開く。' })
-    expect(missingNumbers(input, ['作り物の会議は11月20日に開く。']).filter((m) => m.path === 'summary')).toEqual([])
-    expect(missingNumbers(input, ['作り物の会議は11月21日に開く。']).filter((m) => m.path === 'summary')).toEqual([
-      { path: 'summary', text: '2026年11月20日' },
+    const at = (text: string): WordDraftInput =>
+      draftInput(1, { now: [{ t: 'checked', text: `作り物の会議は${text}に開く。`, refs: ['c0003'] }, { t: 'point' }] })
+    const of = (t: string) => (ref: string) => (ref === 'c0003' ? [t] : [])
+    expect(missingNumbers(at('2026年11月20日'), of('作り物の会議は11月20日に開く。'))).toEqual([])
+    expect(missingNumbers(at('2026年11月20日'), of('作り物の会議は11月21日に開く。'))).toEqual([
+      { path: 'now.0.text', text: '2026年11月20日' },
     ])
+  })
+})
+
+describe('2段目: AI の知識で書いた欄の数字と日付', () => {
+  it('by が ai・mixed の欄・ai の文・AI の見方を並べ、by が sources の欄・checked の文・一言で・つながる言葉は並べない', () => {
+    const input = draftInput(1, {
+      oneLine: fill('作り物の言葉で 11 字', 35),
+      what: '作り物の橋は2020年に決まった言葉です。',
+      why: '作り物の費用は4万円ほどといわれます。費用は4万円ほど。',
+      now: [
+        { t: 'checked', text: '〇〇市は320メートルにしたとしています。', refs: ['c0001'] },
+        { t: 'ai', text: '作り物の橋は1999年ごろから話し合われてきました。' },
+        { t: 'point' },
+      ],
+      basis: { what: { by: 'sources', refs: ['c0001'] }, why: { by: 'mixed', refs: ['c0001'] } },
+    })
+    const base = input.view
+    input.view = {
+      ...base,
+      stances: [{ ...base.stances[0], text: '2割の渋滞が減るとみる立場です。' }, base.stances[1]],
+      split: '費用が3倍になるかで分かれます。',
+      paths: [{ ...base.paths![0], gain: '10分早く着きます。' }, base.paths![1]],
+    }
+    expect(aiFields(input).map((f) => f.path)).toEqual(
+      expect.arrayContaining(['why', 'now.1.text', 'view.split', 'view.paths.0.gain']),
+    )
+    expect(aiFields(input).map((f) => f.path)).not.toContain('what')
+    expect(aiNumbers(input)).toEqual([
+      { path: 'why', text: '4万' },
+      { path: 'now.1.text', text: '1999年' },
+      { path: 'view.stances.0.text', text: '2' },
+      { path: 'view.split', text: '3' },
+      { path: 'view.paths.0.gain', text: '10' },
+    ])
+    // what を AI の知識にすると、what の数字も並べる
+    expect(aiNumbers({ ...input, basis: { ...input.basis, what: { by: 'ai', refs: [] } } })[0]).toEqual({
+      path: 'what',
+      text: '2020年',
+    })
+  })
+})
+
+describe('3段目: 写しの疑い（入口だけ）', () => {
+  it('辞典の控えが無い間は何もしない（中身は辞典の塊 W5d で足す）', () => {
+    expect(copySuspects(draftInput(1), [])).toEqual([])
+    expect(copySuspects(draftInput(1), ['作り物の辞典の本文'])).toEqual([])
+  })
+
+  it('haystackKeys は控えの数字・日付の鍵を集める', () => {
+    expect(haystackKeys(['令和8年11月15日に320メートル']).has('n:320')).toBe(true)
+    expect(numberTokens('320メートル')[0].text).toBe('320')
   })
 })

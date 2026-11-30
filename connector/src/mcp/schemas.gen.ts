@@ -8,13 +8,13 @@ export type ToolName =
   | 'topic_read_article'
   | 'topic_list_recent'
   | 'topic_lookup_terms'
-  | 'topic_find_topics'
+  | 'topic_find_words'
   | 'topic_list_drafts'
   | 'topic_get_draft'
   | 'topic_begin_run'
   | 'topic_save_draft'
   | 'topic_check_draft'
-  | 'topic_add_topics'
+  | 'topic_add_words'
   | 'topic_add_edition'
   | 'topic_add_edition_fail'
   | 'topic_add_correction'
@@ -24,7 +24,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
     "type": "object",
     "properties": {
       "runId": {
-        "description": "版の回・試しの回の id（渡すと、その回の候補集めが終わったかと読める候補の数。試しの回は probe の表も）",
+        "description": "版の回・試しの回の id（渡すと、その回の候補集めが終わったかと信号・発表の数。試しの回は probe の表も）",
         "type": "string",
         "minLength": 1,
         "maxLength": 60
@@ -57,6 +57,15 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
         "minLength": 1,
         "maxLength": 60,
         "description": "topic_begin_run が返した回の id（r202611191016-ab12 の形）"
+      },
+      "section": {
+        "description": "見る段（signals 急上昇の語・notices 府省と Global Voices の発表・deepen 掘り下げの候補）",
+        "type": "string",
+        "enum": [
+          "signals",
+          "notices",
+          "deepen"
+        ]
       },
       "cursor": {
         "type": "string",
@@ -132,7 +141,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
       "words"
     ]
   },
-  "topic_find_topics": {
+  "topic_find_words": {
     "type": "object",
     "properties": {
       "edition": {
@@ -155,7 +164,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
         ]
       },
       "words": {
-        "description": "見出し・要約に含む語（5語まで）",
+        "description": "見出しの語・一言で に含む語（5語まで）",
         "minItems": 1,
         "maxItems": 5,
         "type": "array",
@@ -226,6 +235,11 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
         "maxLength": 60,
         "description": "使っているモデルの名前（60字まで。記録の model に入る）"
       },
+      "aiAsOf": {
+        "description": "AI の知識の時点（YYYY-MM。まとめ役の知識がいつまでの物か。回に1つで、この回の言葉の記録に入る。下書きを置く回（版の回・試しの回）は要る）",
+        "type": "string",
+        "pattern": "^\\d{4}-(?:0[1-9]|1[0-2])$"
+      },
       "probe": {
         "description": "試しの回だけ（sources 出どころごとの数・hosts 今は取らない府省の robots.txt の番号・terms 規約のページ）",
         "type": "string",
@@ -272,7 +286,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
         "minLength": 1,
         "maxLength": 20
       },
-      "topic": {
+      "word": {
         "type": "object",
         "properties": {
           "rank": {
@@ -281,292 +295,315 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
             "maximum": 30,
             "description": "版の中の順位（1〜30）"
           },
-          "rankReason": {
-            "type": "string",
-            "description": "順位の理由（200字まで）"
-          },
-          "region": {
+          "kind": {
             "type": "string",
             "enum": [
-              "jp",
-              "world"
+              "trend",
+              "staple"
             ],
-            "description": "地域（jp 国内・world 世界）"
+            "description": "種類（trend いま話題・staple 定番。きっかけの種類に合わせる）"
           },
-          "genre": {
+          "subject": {
+            "type": "string",
+            "enum": [
+              "term",
+              "person"
+            ],
+            "description": "term 言葉・person 人（グループ・チーム・芸名も person）"
+          },
+          "field": {
             "type": "string",
             "enum": [
               "politics",
               "economy",
-              "tech",
-              "ai",
-              "incident",
-              "sports",
-              "entertainment"
-            ],
-            "description": "ジャンル（politics・economy・tech・ai・incident・sports・entertainment）"
-          },
-          "major": {
-            "type": "boolean",
-            "description": "重大印"
-          },
-          "headline": {
-            "type": "string",
-            "description": "見出し（60字まで）"
-          },
-          "summary": {
-            "type": "string",
-            "description": "要約（300字まで）"
-          },
-          "conclusion": {
-            "type": "object",
-            "properties": {
-              "label": {
-                "type": "string",
-                "enum": [
-                  "settled",
-                  "unsettled",
-                  "outlook"
-                ],
-                "description": "結論ラベル（settled 確定・unsettled 未確定・outlook 見通し）"
-              },
-              "note": {
-                "type": "string",
-                "description": "結論の補足（200字まで）"
-              },
-              "breaking": {
-                "type": "boolean",
-                "description": "速報・未確認の印（発表が自分で「第1報」「速報」と書いている時だけ）"
-              }
-            },
-            "required": [
-              "label",
-              "note",
-              "breaking"
-            ]
-          },
-          "soWhat": {
-            "type": "object",
-            "properties": {
-              "life": {
-                "description": "暮らし・お金（800字まで。null = この話題では特になし）",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "system": {
-                "description": "社会の仕組み（800字まで。null = この話題では特になし）",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "world": {
-                "description": "世界の力関係（800字まで。null = この話題では特になし）",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "whyNews": {
-                "description": "なぜ話題か（800字まで。null = この話題では特になし）",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "life",
-              "system",
               "world",
-              "whyNews"
-            ]
+              "law",
+              "society",
+              "science",
+              "digital",
+              "environment",
+              "health",
+              "culture"
+            ],
+            "description": "分野（politics・economy・world・law・society・science・digital・environment・health・culture）"
           },
-          "stakeholders": {
-            "maxItems": 15,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "description": "当事者の名前（60字まで）"
-                },
-                "stance": {
-                  "type": "string",
-                  "enum": [
-                    "for",
-                    "against",
-                    "conditional",
-                    "unknown"
-                  ],
-                  "description": "立場（for 賛成・against 反対・conditional 条件付き・unknown 不明）"
-                },
-                "stanceNote": {
-                  "description": "立場の補足（60字まで。null = なし）",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "claim": {
-                  "description": "主張（400字まで。null = 今回読んだ資料では、主張を確かめられなかった（その時 stance は unknown・stanceNote と reason は null））",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "reason": {
-                  "description": "主張の理由（300字まで。null = なし（claim が null なら null））",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "claimEmphasis": {
-                  "maxItems": 3,
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "主張の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
-                }
-              },
-              "required": [
-                "name",
-                "stance",
-                "stanceNote",
-                "claim",
-                "reason"
-              ]
-            },
-            "description": "当事者（15件まで。並びに意味がある）"
-          },
-          "view": {
+          "word": {
             "anyOf": [
               {
                 "type": "object",
                 "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "opposed",
-                    "description": "AI の見解と対立見解がある"
-                  },
-                  "axis": {
-                    "type": "string",
-                    "description": "対立の軸（80字まで）"
-                  },
-                  "issue": {
-                    "description": "論点（150字まで。null = なし）",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "aiView": {
-                    "type": "string",
-                    "description": "AI の見解（800字まで）"
-                  },
-                  "counterView": {
-                    "type": "string",
-                    "description": "対立見解（800字まで）"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "axis",
-                  "issue",
-                  "aiView",
-                  "counterView"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "none",
-                    "description": "対立する見解は無い"
-                  },
-                  "noneReason": {
-                    "description": "対立する見解が無い訳（200字まで。null = 事実の報道のため）",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "kind",
-                  "noneReason"
-                ]
-              }
-            ]
-          },
-          "timeline": {
-            "maxItems": 12,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "when": {
-                  "description": "YYYY・YYYY-MM・YYYY-MM-DD（資料に書かれた日付のまま。null = 日付が分からない）",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "text": {
-                  "type": "string",
-                  "description": "経緯の1行（160字まで）"
-                },
-                "emphasis": {
-                  "maxItems": 3,
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "この行の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
-                }
-              },
-              "required": [
-                "when",
-                "text"
-              ]
-            },
-            "description": "経緯（12行まで。書いた順）"
-          },
-          "followUp": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "prev": {
+                  "termId": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20,
-                    "description": "前の版の話題の短い id（p:＋8字。topic_list_recent の一覧の中の物）"
-                  },
-                  "whatsNew": {
-                    "type": "string",
-                    "description": "前の話題から新しくなった事（200字まで）"
+                    "description": "辞書の語の id（t＋12字。topic_lookup_terms で引いた物）"
                   }
                 },
                 "required": [
-                  "prev",
-                  "whatsNew"
-                ]
+                  "termId"
+                ],
+                "additionalProperties": false
               },
               {
-                "type": "null"
+                "type": "object",
+                "properties": {
+                  "new": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "照らすための形（国などで中身の違う語は括弧の添え字を付ける。例「〇〇（日本）」）（60字まで）"
+                      },
+                      "term": {
+                        "type": "string",
+                        "description": "見出しの表記（40字まで）"
+                      },
+                      "aliases": {
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "別の言い方（略語・英字の言い方・言い換え。無ければ []。10件まで・各 40字まで）"
+                      },
+                      "reading": {
+                        "type": "string",
+                        "description": "読み（reading と同じ値）（60字まで）"
+                      },
+                      "asOf": {
+                        "description": "説明の時点（YYYY-MM。null = 時期で変わらない語（asOf と同じ値））",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "term",
+                      "aliases",
+                      "reading",
+                      "asOf"
+                    ],
+                    "additionalProperties": false,
+                    "description": "辞書に無い語（辞書の束はコネクタが版を足す時に書く）"
+                  }
+                },
+                "required": [
+                  "new"
+                ],
+                "additionalProperties": false
               }
             ],
-            "description": "続報の時だけ（null = 続報でない）"
+            "description": "見出しの語（辞書にある語は termId、辞書に無い語は new）"
           },
-          "terms": {
-            "maxItems": 40,
+          "reading": {
+            "type": "string",
+            "description": "読み（ひらがな。英字の語はカタカナ）（60字まで）"
+          },
+          "asOf": {
+            "description": "説明の時点（YYYY-MM。null = 時期で変わらない語）",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oneLine": {
+            "type": "string",
+            "description": "一言で（60字まで）"
+          },
+          "what": {
+            "type": "string",
+            "description": "どういうもの？（500字まで）"
+          },
+          "why": {
+            "type": "string",
+            "description": "なぜ大事？（700字まで）"
+          },
+          "now": {
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "checked",
+                      "description": "出典つきの文（この回に読んだ資料で確かめた事だけ）"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "文（300字まで）"
+                    },
+                    "refs": {
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "description": "確かめた控え（1つ以上）（この回に読んだ資料の控えの ref。候補の c0012 か、topic_read_article が読んだ資料の URL。backing にある物だけ）"
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "text",
+                    "refs"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "ai",
+                      "description": "AI の知識の文（前置きはアプリが付ける）"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "文（300字まで）"
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "point",
+                      "description": "決まった文「いまの動きは下の記事で確かめてください。」"
+                    }
+                  },
+                  "required": [
+                    "t"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "いま世界では（1〜8個・1つの文 300字まで・合計 600字まで。point は1つまで）"
+          },
+          "view": {
+            "type": "object",
+            "properties": {
+              "stances": {
+                "maxItems": 4,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "立場の名前（考えの中身の名前）（30字まで）"
+                    },
+                    "lean": {
+                      "type": "string",
+                      "enum": [
+                        "change",
+                        "keep",
+                        "other"
+                      ],
+                      "description": "向き（change 今を変える側・keep 今を保つ側・other どちらでもない。並べ替えはコネクタ）"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "いちばん強い形の言い分（300字まで）"
+                    },
+                    "refs": {
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "description": "持ち主や言い分の中の事実を確かめた控え（無ければ []）（この回に読んだ資料の控えの ref。候補の c0012 か、topic_read_article が読んだ資料の URL。backing にある物だけ）"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "lean",
+                    "text",
+                    "refs"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "立場（0 か 2〜4つ。1つは断る）"
+              },
+              "split": {
+                "description": "どこで分かれるか（300字まで。null = 立場が無い）",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "paths": {
+                "anyOf": [
+                  {
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "stance": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3,
+                          "description": "stances の添え字（この入力の並びの番号）"
+                        },
+                        "gain": {
+                          "type": "string",
+                          "description": "その向きへ進むと得る物（150字まで）"
+                        },
+                        "cost": {
+                          "type": "string",
+                          "description": "その向きへ進むと失う物（150字まで）"
+                        }
+                      },
+                      "required": [
+                        "stance",
+                        "gain",
+                        "cost"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "立場ごとに1つの進む先（null = 立場が無い）"
+              },
+              "note": {
+                "description": "立場の分かれない言葉の見方（400字まで。null = 立場がある）",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "stances",
+              "split",
+              "paths",
+              "note"
+            ],
+            "additionalProperties": false,
+            "description": "AI の見方（合計 800字まで。結びの文・利害の断りはアプリが付ける）"
+          },
+          "related": {
+            "minItems": 1,
+            "maxItems": 8,
             "type": "array",
             "items": {
               "anyOf": [
@@ -577,42 +614,16 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 20,
-                      "description": "辞書の語の id（t＋12字）"
+                      "description": "辞書の語の id（t＋12字。topic_lookup_terms で引いた物）"
                     },
-                    "revise": {
-                      "type": "object",
-                      "properties": {
-                        "explanation": {
-                          "type": "string",
-                          "description": "新しい説明（200字まで）"
-                        },
-                        "asOf": {
-                          "description": "説明の時点（YYYY-MM。null = 不明）",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "aliases": {
-                          "description": "別名を替える時だけ",
-                          "maxItems": 10,
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
-                        }
-                      },
-                      "required": [
-                        "explanation",
-                        "asOf"
-                      ],
-                      "additionalProperties": false,
-                      "description": "辞書の説明を新しくする（rev はコネクタが今の rev ＋1 にする）"
+                    "line": {
+                      "type": "string",
+                      "description": "一行の説明（100字まで）"
                     }
                   },
                   "required": [
                     "termId",
-                    "revise"
+                    "line"
                   ],
                   "additionalProperties": false
                 },
@@ -624,11 +635,11 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
                       "properties": {
                         "key": {
                           "type": "string",
-                          "description": "照らすための形（国などで中身の違う語は括弧の添え字を付ける。例「与党（日本）」）（60字まで）"
+                          "description": "照らすための形（60字まで）"
                         },
                         "term": {
                           "type": "string",
-                          "description": "見出しの表記（40字まで）"
+                          "description": "表記（40字まで）"
                         },
                         "aliases": {
                           "maxItems": 10,
@@ -636,214 +647,197 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
                           "items": {
                             "type": "string"
                           },
-                          "description": "別名（10件まで・各 40字まで）"
+                          "description": "別の言い方（無ければ []。10件まで・各 40字まで）"
                         },
-                        "explanation": {
+                        "line": {
                           "type": "string",
-                          "description": "説明（200字まで）"
-                        },
-                        "asOf": {
-                          "description": "説明の時点（YYYY-MM。null = 不明）",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
+                          "description": "一行の説明（100字まで）"
                         }
                       },
                       "required": [
                         "key",
                         "term",
                         "aliases",
-                        "explanation",
-                        "asOf"
+                        "line"
                       ],
                       "additionalProperties": false,
-                      "description": "辞書に無い語（話題を足す最初の呼び出しで、辞書の束にして先に足す）"
+                      "description": "辞書に無いつながる言葉"
                     }
                   },
                   "required": [
                     "new"
                   ],
                   "additionalProperties": false
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "termId": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 20,
-                      "description": "辞書の語の id（t＋12字。topic_lookup_terms で引いた物）"
-                    },
-                    "term": {
-                      "description": "この話題での表記（辞書の表記か別名。省くと辞書の表記）",
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 40
-                    }
-                  },
-                  "required": [
-                    "termId"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "term": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 40,
-                      "description": "辞書にある語を表記で指す（2つ以上の語に当たれば断るので termId で指す）"
-                    }
-                  },
-                  "required": [
-                    "term"
-                  ],
-                  "additionalProperties": false
                 }
               ]
             },
-            "description": "用語（話題に入るのは20語まで。「いまの説明で知ってる」語はコネクタが外す）"
+            "description": "つながる言葉（1〜8語。語 40字・一行 100字まで）"
           },
-          "sources": {
-            "minItems": 1,
-            "maxItems": 8,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "ref": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 2000,
-                  "description": "出典にする資料（候補の c0012 か、この回で topic_read_article が読んだ資料の URL）"
-                },
-                "outlet": {
-                  "description": "1つのホストに社が2つ以上ある時だけ、どの社か（topic_read_article の頭の行に並ぶ社）",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 40
-                }
+          "trigger": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20,
+                "description": "いま話題: 候補の c0012（急上昇の語か発表）"
               },
-              "required": [
-                "ref"
-              ]
-            },
-            "description": "出典（1〜8本。url・題・日時・社・著者はコネクタが資料の控えから書く）"
+              {
+                "type": "object",
+                "properties": {
+                  "staple": {
+                    "type": "string",
+                    "enum": [
+                      "deepen",
+                      "field",
+                      "basic"
+                    ],
+                    "description": "定番の種類（deepen 前の言葉のつながる言葉から・field 分野の巡り・basic その日の発表に出る基本の言葉）"
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20,
+                        "description": "辞書の語の id（t＋12字。topic_lookup_terms で引いた物）"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "deepen の元の語の termId（ほかは null）"
+                  }
+                },
+                "required": [
+                  "staple",
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "拾ったきっかけ（記録のきっかけ・記事への道しるべはコネクタが控えから作る）"
           },
-          "unverified": {
-            "maxItems": 15,
+          "backing": {
+            "maxItems": 3,
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
             },
-            "description": "確かめられなかった点（15件まで・各 300字まで）"
+            "description": "裏付けに読んだ控え（0〜3。説明の裏付けの URL・題・日時はコネクタが控えから書く）（この回に読んだ資料の控えの ref。候補の c0012 か、topic_read_article が読んだ資料の URL。backing にある物だけ）"
           },
-          "emphasis": {
+          "basis": {
             "type": "object",
             "properties": {
-              "summary": {
-                "maxItems": 3,
-                "type": "array",
-                "items": {
-                  "type": "string"
+              "what": {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "sources",
+                      "ai",
+                      "mixed"
+                    ],
+                    "description": "書いた元（sources 資料で確かめた・ai AI の知識・mixed 一部を資料で確かめた）"
+                  },
+                  "refs": {
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "description": "確かめた控え（sources・mixed は1つ以上、ai は []）（この回に読んだ資料の控えの ref。候補の c0012 か、topic_read_article が読んだ資料の URL。backing にある物だけ）"
+                  }
                 },
-                "description": "欄 summary の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
+                "required": [
+                  "by",
+                  "refs"
+                ],
+                "additionalProperties": false,
+                "description": "どういうもの？を書いた元"
               },
-              "conclusion.note": {
-                "maxItems": 3,
-                "type": "array",
-                "items": {
-                  "type": "string"
+              "why": {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "sources",
+                      "ai",
+                      "mixed"
+                    ],
+                    "description": "書いた元（sources 資料で確かめた・ai AI の知識・mixed 一部を資料で確かめた）"
+                  },
+                  "refs": {
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "description": "確かめた控え（sources・mixed は1つ以上、ai は []）（この回に読んだ資料の控えの ref。候補の c0012 か、topic_read_article が読んだ資料の URL。backing にある物だけ）"
+                  }
                 },
-                "description": "欄 conclusion.note の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
-              },
-              "soWhat.life": {
-                "maxItems": 3,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "欄 soWhat.life の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
-              },
-              "soWhat.system": {
-                "maxItems": 3,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "欄 soWhat.system の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
-              },
-              "soWhat.world": {
-                "maxItems": 3,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "欄 soWhat.world の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
-              },
-              "soWhat.whyNews": {
-                "maxItems": 3,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "欄 soWhat.whyNews の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
-              },
-              "view.aiView": {
-                "maxItems": 3,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "欄 view.aiView の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
-              },
-              "view.counterView": {
-                "maxItems": 3,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "欄 view.counterView の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
-              },
-              "followUp.whatsNew": {
-                "maxItems": 3,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "欄 followUp.whatsNew の強調の語句（その欄の文に1字も違わずに含まれる 2〜40字。1つの欄に3つまで・話題の全体で60まで）"
+                "required": [
+                  "by",
+                  "refs"
+                ],
+                "additionalProperties": false,
+                "description": "なぜ大事？を書いた元"
               }
             },
-            "description": "欄ごとの強調の語句（当事者の主張は claimEmphasis、経緯の行は emphasis に書く）"
+            "required": [
+              "what",
+              "why"
+            ],
+            "additionalProperties": false,
+            "description": "AI の知識で書いた所の記録（いま世界では は文の種類から、AI の見方はいつも AI の知識）"
+          },
+          "aiIsParty": {
+            "type": "boolean",
+            "description": "AI に関わる言葉か（利害の断りの印）"
+          },
+          "searchExtra": {
+            "description": "探す語に足す言葉（同じ表記で別の物が多い語だけ）（40字まで。null = 見出しの語だけで探す）",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "rank",
-          "rankReason",
-          "region",
-          "genre",
-          "major",
-          "headline",
-          "summary",
-          "conclusion",
-          "soWhat",
-          "stakeholders",
+          "kind",
+          "subject",
+          "field",
+          "word",
+          "reading",
+          "asOf",
+          "oneLine",
+          "what",
+          "why",
+          "now",
           "view",
-          "timeline",
-          "followUp",
-          "terms",
-          "sources",
-          "unverified"
+          "related",
+          "trigger",
+          "backing",
+          "basis",
+          "aiIsParty",
+          "searchExtra"
         ],
-        "description": "話題の下書き（欄の名前は記録と同じ）"
+        "additionalProperties": false,
+        "description": "言葉の下書き（欄の名前は記録と同じ。AI の知識の時点は回から）"
       }
     },
     "required": [
       "runId",
       "model",
-      "topic"
+      "word"
     ]
   },
   "topic_check_draft": {
@@ -871,7 +865,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
         "type": "integer",
         "minimum": 0,
         "maximum": 500,
-        "description": "照合した主張の件数（0〜500）"
+        "description": "照合した事柄の件数（0〜500）"
       },
       "patches": {
         "maxItems": 60,
@@ -885,7 +879,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 80,
-                  "description": "入力の欄の道（. でつなぎ、並びは 0 から。例 summary・stakeholders.1.claim・timeline.3・terms.5.explanation）"
+                  "description": "入力の欄の道（. でつなぎ、並びは 0 から。例 oneLine・now.1.text・view.stances.0.text・related.2・basis.what.by）"
                 },
                 "find": {
                   "type": "string",
@@ -910,9 +904,14 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
                     "term",
                     "subject",
                     "area",
+                    "balance",
+                    "verdict",
+                    "knowledge",
+                    "pick",
+                    "copy",
                     "other"
                   ],
-                  "description": "直した訳（name 固有名・date 日付・number 数字・quote 引用・reason 理由・overstate 言い過ぎ・notInSource 資料に無い・rule 決まり・term 用語・subject 主体・area 区域や対象・other）"
+                  "description": "直した訳（name 固有名・date 日付・number 数字・quote 引用・reason 理由・overstate 言い過ぎ・notInSource 資料に無い・rule 決まり・term 言葉・subject 主体・area 区域や対象・balance 立場の並べ方・verdict 評価や判定・knowledge AI の知識・pick 選び方・copy 写し・other）"
                 }
               },
               "required": [
@@ -930,30 +929,10 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 80,
-                  "description": "入力の欄の道（. でつなぎ、並びは 0 から。例 summary・stakeholders.1.claim・timeline.3・terms.5.explanation）"
+                  "description": "入力の欄の道（. でつなぎ、並びは 0 から。例 oneLine・now.1.text・view.stances.0.text・related.2・basis.what.by）"
                 },
                 "set": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "null"
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  ],
-                  "description": "決まった値・null にする（例 conclusion.label・soWhat.life・stakeholders.1.claim。丸ごと替えられる並びは unverified と別名だけ）"
+                  "description": "決まった値・null・文にする（例 basis.what.by・subject・field・now.2 を { t: 'point' } に・now.2.t を ai に・searchExtra を null に。丸ごと替えられる並びは refs・backing・別名だけ）"
                 },
                 "why": {
                   "type": "string",
@@ -969,9 +948,14 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
                     "term",
                     "subject",
                     "area",
+                    "balance",
+                    "verdict",
+                    "knowledge",
+                    "pick",
+                    "copy",
                     "other"
                   ],
-                  "description": "直した訳（name 固有名・date 日付・number 数字・quote 引用・reason 理由・overstate 言い過ぎ・notInSource 資料に無い・rule 決まり・term 用語・subject 主体・area 区域や対象・other）"
+                  "description": "直した訳（name 固有名・date 日付・number 数字・quote 引用・reason 理由・overstate 言い過ぎ・notInSource 資料に無い・rule 決まり・term 言葉・subject 主体・area 区域や対象・balance 立場の並べ方・verdict 評価や判定・knowledge AI の知識・pick 選び方・copy 写し・other）"
                 }
               },
               "required": [
@@ -988,12 +972,12 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 80,
-                  "description": "入力の欄の道（. でつなぎ、並びは 0 から。例 summary・stakeholders.1.claim・timeline.3・terms.5.explanation）"
+                  "description": "入力の欄の道（. でつなぎ、並びは 0 から。例 oneLine・now.1.text・view.stances.0.text・related.2・basis.what.by）"
                 },
                 "remove": {
                   "type": "boolean",
                   "const": true,
-                  "description": "並びの要素を消す（timeline.3・sources.1 など）"
+                  "description": "並びの要素を消す（now.2・related.4・backing.1・view.stances.2 など）"
                 },
                 "why": {
                   "type": "string",
@@ -1009,77 +993,20 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
                     "term",
                     "subject",
                     "area",
+                    "balance",
+                    "verdict",
+                    "knowledge",
+                    "pick",
+                    "copy",
                     "other"
                   ],
-                  "description": "直した訳（name 固有名・date 日付・number 数字・quote 引用・reason 理由・overstate 言い過ぎ・notInSource 資料に無い・rule 決まり・term 用語・subject 主体・area 区域や対象・other）"
+                  "description": "直した訳（name 固有名・date 日付・number 数字・quote 引用・reason 理由・overstate 言い過ぎ・notInSource 資料に無い・rule 決まり・term 言葉・subject 主体・area 区域や対象・balance 立場の並べ方・verdict 評価や判定・knowledge AI の知識・pick 選び方・copy 写し・other）"
                 }
               },
               "required": [
                 "path",
                 "remove",
                 "why"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string",
-                  "const": "unverified"
-                },
-                "add": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "確かめられなかった点を足す（300字まで）"
-                },
-                "why": {
-                  "type": "string",
-                  "enum": [
-                    "name",
-                    "date",
-                    "number",
-                    "quote",
-                    "reason",
-                    "overstate",
-                    "notInSource",
-                    "rule",
-                    "term",
-                    "subject",
-                    "area",
-                    "other"
-                  ],
-                  "description": "直した訳（name 固有名・date 日付・number 数字・quote 引用・reason 理由・overstate 言い過ぎ・notInSource 資料に無い・rule 決まり・term 用語・subject 主体・area 区域や対象・other）"
-                }
-              },
-              "required": [
-                "path",
-                "add",
-                "why"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 80,
-                  "description": "入力の欄の道（. でつなぎ、並びは 0 から。例 summary・stakeholders.1.claim・timeline.3・terms.5.explanation）"
-                },
-                "emphasis": {
-                  "maxItems": 3,
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "強調を入れ替える（直した数に数えない）"
-                }
-              },
-              "required": [
-                "path",
-                "emphasis"
               ],
               "additionalProperties": false
             }
@@ -1102,7 +1029,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
       "patches"
     ]
   },
-  "topic_add_topics": {
+  "topic_add_words": {
     "type": "object",
     "properties": {
       "runId": {
@@ -1162,36 +1089,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
           "minLength": 1,
           "maxLength": 60
         },
-        "description": "版の話題の並び（1〜30件。p:… か、足した下書きの d:…）"
-      },
-      "candidateCount": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 10000,
-        "description": "候補の数（topic_list_candidates の読める候補の数）"
-      },
-      "notChosen": {
-        "default": [],
-        "description": "選ばなかった候補（20件まで）",
-        "maxItems": 20,
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "headline": {
-              "type": "string",
-              "description": "選ばなかった候補の見出し（120字まで）"
-            },
-            "whyNot": {
-              "type": "string",
-              "description": "選ばなかった訳（150字まで）"
-            }
-          },
-          "required": [
-            "headline",
-            "whyNot"
-          ]
-        }
+        "description": "版の言葉の並び（1〜30件。p:… か、足した下書きの d:…。見た信号の数・また話題に はコネクタが作る）"
       },
       "tokens": {
         "description": "使用量（分かる時だけ）",
@@ -1202,8 +1100,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
     },
     "required": [
       "runId",
-      "order",
-      "candidateCount"
+      "order"
     ]
   },
   "topic_add_edition_fail": {
@@ -1224,7 +1121,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
           "no-sources",
           "other"
         ],
-        "description": "作れなかった訳の種類（quota 使用量の上限・outage 障害・timeout 時間切れ・no-sources 読める資料が足りない・other）"
+        "description": "作れなかった訳の種類（quota 使用量の上限・outage 障害・timeout 時間切れ・no-sources 確かめの済んだ言葉が足りない・other）"
       },
       "reason": {
         "type": "string",
@@ -1258,7 +1155,7 @@ export const TOOL_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
         "type": "string",
         "minLength": 1,
         "maxLength": 60,
-        "description": "話題の指し方（p:＋8字の短い id か、話題の id そのもの）"
+        "description": "言葉の指し方（p:＋8字の短い id か、言葉の id そのもの）"
       },
       "text": {
         "type": "string",

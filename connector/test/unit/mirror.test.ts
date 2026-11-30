@@ -1,19 +1,23 @@
 // 写し（vault/mirror.ts・設計の 1.9）: 問い合わせの形が CONNECTOR_QUERIES の一覧の形だけ（table in・count は table ==・名前で読み直す）・
-// 表ごとの軽い行（話題の出典の URL）・辞書の束を辞書の今の形に当てる・30日で消す・作業の字数で区切る・持ち主が変わったら消す・
+// 表ごとの軽い行（言葉は欄を選んで写す WordLite。記事への道しるべ・triggerKey の値は道具の答えに出ない・後で記録に欄を足しても写しに
+// 入らない）・辞書の束を辞書の今の形に当て、束の words を届けた語の表に当てる・30日で消す・作業の字数で区切る・持ち主が変わったら消す・
 // 消えないはずの表の数を比べて読み直す・書いた記録を読み直さずに写しへ入れる。作り物の1か月分の版（src/test/fixtures/fakeEditions.ts）で
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { findConnectorQuery, type ConnectorQueryMethod } from '../../../src/test/connectorQueries'
 import { fakeRecordsOf, makeFakeMonth, makeFakeEdition } from '../../../src/test/fixtures/fakeEditions'
 import { termIdOf, termPackIdOf } from '../../../src/domain/ids'
 import { dictionaryOf, liveTerms } from '../../../src/domain/terms'
 import { CLAUDE_READ_TABLES, type TermEntry, type TermPack } from '../../../src/domain/types'
-import { mirrorQueries, MIRROR_EXPIRING_TABLES } from '../../src/vault/mirror'
+import { liteOf, mirrorQueries, MIRROR_EXPIRING_TABLES, noticeKeyOf, signalKeyOf } from '../../src/vault/mirror'
 import { DAILY_ROW_BUDGET, nextUtcMidnight } from '../../src/vault/store'
 import { prepareWrite } from '../../src/vault/writer'
 import { FakeFirebase } from '../support/fakeFirebase'
 import { drainAlarms, OWNER, pairedCore, seedRecords } from '../support/harness'
 
 const NOW = Date.UTC(2026, 10, 19, 3, 0, 0) // 2026-11-19 12:00（日本時間）
+
+// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
+vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 /** Firestore の問い合わせを見張る fetch（組んだ structuredQuery を取っておく） */
 function spyQueries(fake: FakeFirebase) {
@@ -83,7 +87,7 @@ describe('問い合わせの形（src/test/connectorQueries.ts の CONNECTOR_QUE
 })
 
 describe('取り込み', () => {
-  it('読ませる6つの表の軽い行を持ち、全文は持たない。話題の軽い行に出典の URL', async () => {
+  it('読ませる6つの表の軽い行を持ち、全文は持たない。言葉の軽い行は決めた欄だけ（道しるべ・利害の印・裏付け・本文を持たない）', async () => {
     const { core, clock, m } = await month(5)
     await drainAlarms(core, clock)
     expect(core.mirror.warm().done).toBe(true)
@@ -92,23 +96,103 @@ describe('取り込み', () => {
     expect(counts.topics).toBe(topics.length)
     expect(counts.editions).toBe(m.editions.length)
     expect(counts.termPacks).toBe(m.editions.length)
-    const t = topics[0]
-    const lite = core.mirror.get('topics', t.id)!
-    expect(lite).toMatchObject({
-      editionId: t.editionId,
-      threadId: t.threadId,
-      region: t.region,
-      genre: t.genre,
-      headline: t.headline,
-    })
-    expect(lite.urls).toEqual(t.sources.map((s) => s.url))
-    expect(Array.from(lite.summaryHead).length).toBeLessThanOrEqual(40)
-    // 全文（要約の全部・当事者など）は持たない
-    const row = core.store.getMirror(`topics:${t.id}`)!
-    expect(row.lite).not.toContain(t.summary.length > 40 ? t.summary : '\u0000')
-    expect(JSON.parse(row.lite)).not.toHaveProperty('stakeholders')
+    for (const t of topics) {
+      const lite = core.mirror.get('topics', t.id)!
+      expect(lite).toEqual({
+        id: t.id,
+        editionId: t.editionId,
+        rank: t.rank,
+        kind: t.kind,
+        subject: t.subject,
+        field: t.field,
+        word: t.word,
+        termId: t.termId,
+        reading: t.reading,
+        oneLineHead: Array.from(t.oneLine).slice(0, 40).join(''),
+        triggerKind: t.trigger.kind,
+        triggerKey:
+          t.trigger.kind === 'trends'
+            ? t.trigger.term
+              ? signalKeyOf(t.trigger.term)
+              : null
+            : t.trigger.kind === 'notice'
+              ? noticeKeyOf(t.trigger.url)
+              : null,
+        prevDate: t.prevDate,
+      })
+      // 全文・道しるべ・利害の印・裏付けは持たない
+      const row = core.store.getMirror(`topics:${t.id}`)!
+      for (const a of t.articles) {
+        expect(row.lite).not.toContain(a.title)
+        expect(row.lite).not.toContain(a.url)
+        expect(row.lite).not.toContain(a.outletName)
+      }
+      for (const src of t.sources) expect(row.lite).not.toContain(src.url)
+      expect(row.lite).not.toContain(t.what)
+      for (const k of ['articles', 'interest', 'sources', 'what', 'why', 'now', 'view', 'related', 'trigger'])
+        expect(JSON.parse(row.lite)).not.toHaveProperty(k)
+    }
     const ed = core.mirror.get('editions', m.editions[0].edition.id)!
     expect(ed.order).toEqual(m.editions[0].edition.order)
+  })
+
+  it('言葉の軽い行は記録から欄を選んで作る（記録に後で欄を足しても、知らない欄は写しに入らない）', () => {
+    const t = makeFakeEdition({ date: '2026-11-19', slot: '12', seed: 'pick' }).topics[0]
+    const lite = liteOf('topics', { ...t, futureField: '後の塊で足した欄', articles: t.articles } as never)
+    expect(Object.keys(lite).sort()).toEqual(
+      [
+        'editionId',
+        'field',
+        'kind',
+        'oneLineHead',
+        'prevDate',
+        'rank',
+        'reading',
+        'subject',
+        'termId',
+        'triggerKey',
+        'triggerKind',
+        'word',
+      ].sort(),
+    )
+    expect(JSON.stringify(lite)).not.toContain('後の塊で足した欄')
+    // 急上昇の語が記録に無い（見出しの語と違う）時、鍵は無い。定番も無い
+    expect(
+      liteOf('topics', { ...t, trigger: { kind: 'trends', term: null, at: 'x', url: 'https://example.com/t' } }),
+    ).toMatchObject({
+      triggerKind: 'trends',
+      triggerKey: null,
+    })
+    expect(liteOf('topics', { ...t, trigger: { kind: 'staple', via: 'field', from: null } })).toMatchObject({
+      triggerKind: 'staple',
+      triggerKey: null,
+    })
+    // 鍵は語をそろえた物（全角・大小）と、URL の指紋（URL の文字は持たない）
+    expect(signalKeyOf('ＡＢＣ 計画')).toBe(signalKeyOf('abc 計画'))
+    expect(noticeKeyOf('https://example.com/fake-ministry/press/1.html')).toMatch(/^u:[0-9a-z]{12}$/)
+  })
+
+  it('束の words を届けた語の表に当てる（取り込みで。人かは写しの言葉から）。持ち主が変わって取り込み直しても同じ表に戻る', async () => {
+    const { core, clock, m } = await month(5)
+    await drainAlarms(core, clock)
+    const words = m.editions.flatMap((e) => e.topics)
+    expect(core.store.deliveredCounts().words).toBe(words.length)
+    for (const t of words)
+      expect(core.dictionary.delivered(t.termId), t.id).toMatchObject({
+        termId: t.termId,
+        editionId: t.editionId,
+        kind: t.kind,
+        field: t.field,
+        subject: t.subject,
+      })
+    expect(words.some((t) => t.subject === 'person')).toBe(true)
+    const before = core.store.deliveredCounts()
+    // 持ち主が変わった: 写しと一緒に消え、取り込み直すとクラウドの束から同じ表に戻る
+    core.mirror.reset()
+    expect(core.store.deliveredCounts()).toEqual({ words: 0, links: 0, deepen: 0 })
+    core.store.putTask('mirror', core.now())
+    await drainAlarms(core, clock)
+    expect(core.store.deliveredCounts()).toEqual(before)
   })
 
   it('辞書の束は辞書の今の形に当てる（語ごとに rev の最大。束の中身は写しに持たない）', async () => {

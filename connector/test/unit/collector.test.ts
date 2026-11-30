@@ -1,6 +1,6 @@
 // 候補集め（段階3の設計の 1.7 の (3)〜(9)・1.6）: 作り物の出どころ（test/support/fakeNews.ts）で、alarm の続き・窓・外して数える物・
 // 本文の先読み・気象庁の電文・Global Voices の全文・似た題の印・出どころの状態（試しの回だけ・robots.txt・403）・回の上限・probe の表
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { FAKE_OUTLETS } from '../../../src/test/fixtures/fakeOutlets'
 import type { FetchEnv } from '../../src/fetch/article'
 import { collectStep, inWindow } from '../../src/fetch/collector'
@@ -11,6 +11,9 @@ import { FakeFirebase } from '../support/fakeFirebase'
 import { fakeAtom, fakeQuakeTelegram } from '../fixtures/fakePages'
 import { fakeFetchWork, FakeNews, FAKE_SOURCES, seedFakeNews } from '../support/fakeNews'
 import { drainAlarms, pairedCore, seedRecords } from '../support/harness'
+
+// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
+vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 /** 日本時間の時刻（2026-11-d h:m） */
 const jst = (h: number, m: number, d = 19) => Date.UTC(2026, 10, d, h - 9, m)
@@ -68,7 +71,7 @@ describe('候補集め（作り物の出どころ）', () => {
     const r = await list(s, runId)
     expect(r.isError).toBeUndefined()
     const t = r.text
-    expect(t).toContain('読める候補: 8件')
+    expect(t).toContain('信号: 急上昇 0語・発表 8件')
     expect(t).toContain('窓を広げました（候補が少ないため）')
     expect(t).toContain('<<<候補（資料）')
     const lines = t.split('\n').filter((l) => /^c\d{4} /.test(l))
@@ -128,11 +131,11 @@ describe('候補集め（作り物の出どころ）', () => {
     let r = await s.core.callTool('topic_status', { runId }, { grant: s.grant })
     for (let i = 0; i < 10 && !r.text.includes('終わりました'); i++)
       r = await s.core.callTool('topic_status', { runId }, { grant: s.grant })
-    expect(r.text).toMatch(/候補集め: 終わりました（読める候補 8件/)
+    expect(r.text).toMatch(/候補集め: 終わりました（信号: 急上昇 0語・発表 8件/)
     expect(r.text).not.toContain('作り物の制度の見直し')
   })
 
-  it('前の版（直近3日・6版）で出典にした URL は、いつも候補から除く', async () => {
+  it('前の版（直近3日・6版）の言葉のきっかけにした発表は、きっかけの候補から除く（裏付けには URL で読み直せる。W4b の WordLite.triggerKey）', async () => {
     const s = await setup(jst(10, 16), {}, (fake) =>
       seedRecords(fake, [
         {
@@ -150,7 +153,13 @@ describe('候補集め（作り物の出どころ）', () => {
           record: {
             id: 'p0000aaaa',
             editionId: '2026-11-18-20',
-            sources: [{ url: 'https://example.com/fake-agency/news/2.html', outlet: '△△庁' }],
+            trigger: {
+              kind: 'notice',
+              outlet: '△△庁',
+              title: '作り物の発表',
+              at: null,
+              url: 'https://example.com/fake-agency/news/2.html',
+            },
           } as never,
         },
       ]),
@@ -158,7 +167,7 @@ describe('候補集め（作り物の出どころ）', () => {
     const runId = await collect(s)
     const t = (await list(s, runId)).text
     expect(t).not.toContain('「作り物推進計画」の説明会')
-    expect(t).toMatch(/△△庁: 取れた 1・.*前の版の出典 1/)
+    expect(t).toMatch(/△△庁: 取れた 1・.*前の版のきっかけ 1/)
   })
 
   it('試しの回だけの出どころは、版の回で取らない（試しの回では取る）', async () => {
@@ -195,7 +204,7 @@ describe('候補集め（作り物の出どころ）', () => {
     expect(s.core.store.hostRule('example.com')!.state).toBe('refused')
     const t = (await list(s, runId)).text
     expect(t).toContain('〇〇省: 取らない（robots.txt）')
-    expect(t).toContain('候補はありません')
+    expect(t).toContain('（読める発表はありません）')
   })
 
   it('ほかの AI の名前の断りでは、取りを止めて知らせる', async () => {

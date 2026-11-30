@@ -1,16 +1,24 @@
 // 資料を読む道具（topic_read_article。段階3の設計の 1.2 の 4・1.7 の (2)・(6)・(7)・(11)）: 候補の id と URL・頭の行（題・社・ホスト・
 // 掲載の日時・字数・その出どころの決まり）・資料の印・maxChars と cursor・控えから返す（数えない）・取ってよい所だけ（許した道・
 // denyPaths・RSS の断りのある出どころの RSS の URL と RSS の応答を本文にしない・PDF・転送は同じホストの中で3回まで）・AI への意思表示
-// （X-Robots-Tag・meta noai）・403・会見の道は試しの回だけ・許しの社の本数と期限・Global Voices の記事は RSS から・本文が200字未満
-import { describe, expect, it } from 'vitest'
+// （X-Robots-Tag・meta noai）・403・会見の道は試しの回だけ・許しの社の本数と期限・Global Voices の記事は RSS から・本文が200字未満。
+// 言葉の版（W4b）: 信号（急上昇の語）は本文の無い候補で、読まずに断る。候補の一覧の3つの段（signals・notices・deepen）・信号の行に記事の題・
+// 件数・作り物の道しるべを出さない・知ってる語は黙って落とす・前に届けた語に「届けた: M/D」
+import { describe, expect, it, vi } from 'vitest'
+import { termIdOf } from '../../../src/domain/ids'
+import { CANDIDATE_SECTIONS } from '../../src/mcp/schemas'
 import { FAKE_OUTLETS } from '../../../src/test/fixtures/fakeOutlets'
 import type { FetchEnv } from '../../src/fetch/article'
 import type { SourceConfig } from '../../src/fetch/sources'
-import { materialForRef } from '../../src/vault/tools/fetch'
+import { CANDIDATE_SECTION_VALUES, materialForRef, SIGNAL_REFUSAL } from '../../src/vault/tools/fetch'
 import { fakePressPage, FAKE_SHORT_PAGE } from '../fixtures/fakePages'
 import { FakeFirebase } from '../support/fakeFirebase'
 import { fakeFetchWork, FakeNews, FAKE_SOURCES, seedFakeNews } from '../support/fakeNews'
 import { drainAlarms, pairedCore } from '../support/harness'
+import { GUIDE_SENTINEL, seedSignal } from '../support/words'
+
+// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
+vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 const jst = (h: number, m: number, d = 19) => Date.UTC(2026, 10, d, h - 9, m)
 const H = 'https://example.com'
@@ -528,5 +536,127 @@ describe('topic_list_candidates', () => {
     const b = await s.core.callTool('topic_list_candidates', { runId, cursor }, { grant: s.grant })
     expect(b.text).toContain('<<<候補（資料）')
     expect(a.text.length).toBeLessThan(16_000)
+  })
+})
+
+describe('信号（急上昇の語）と候補の一覧の段（言葉の版。作り直しの設計の 4.1）', () => {
+  it('段は signals・notices・deepen（入力の形と同じ）。知らない段は断る', async () => {
+    expect([...CANDIDATE_SECTION_VALUES]).toEqual([...CANDIDATE_SECTIONS])
+    const s = await setup()
+    const runId = await run(s)
+    const r = await s.core.callTool('topic_list_candidates', { runId, section: 'articles' }, { grant: s.grant })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('section は signals・notices・deepen のどれかです')
+  })
+
+  it('信号の行: c… 急上昇 時刻『語』 検索の数の段。記事の題・社名・URL・件数は出さない。発表の段は今の行の形。数の行は3つ', async () => {
+    const s = await setup()
+    const runId = await run(s, 'trial', true)
+    const notices = s.core.store.candidates(runId).filter((c) => c.readable).length
+    const cid = seedSignal(s.core, runId, 1, { term: '作り物の急上昇の語', traffic: '20000+' })
+    seedSignal(s.core, runId, 2, { term: '作り物の二つ目の語', traffic: '<b>不明な形</b>', pubDate: null })
+    const all = await s.core.callTool('topic_list_candidates', { runId }, { grant: s.grant })
+    expect(all.isError, all.text).toBeUndefined()
+    expect(all.text).toContain(`信号: 急上昇 2語・発表 ${notices}件・掘り下げの候補 0語`)
+    expect(all.text).toContain(`${cid} 急上昇 11/19 9時台『作り物の急上昇の語』 検索 2万+`)
+    // 検索の数の段が決まった形でない時は出さない。配信の時刻が無い時は一覧の時刻
+    expect(all.text).toMatch(/c0052 急上昇 11\/19 9時台『作り物の二つ目の語』\n/)
+    expect(all.text).not.toContain('不明な形')
+    expect(all.text).toContain('## 発表（府省・庁と Global Voices。')
+    expect(all.text).toContain('## 掘り下げの候補')
+    // 道しるべ（題・社名・URL）・件数は、どの段にも出さない
+    expect(all.text).not.toContain(GUIDE_SENTINEL)
+    expect(all.text).not.toContain('example.com/news')
+    expect(all.text).not.toMatch(/記事 \d+件/)
+    // 段を選ぶと、その段だけ
+    const sig = await s.core.callTool('topic_list_candidates', { runId, section: 'signals' }, { grant: s.grant })
+    expect(sig.text).toContain('## 信号（急上昇の語。2語。')
+    expect(sig.text).not.toContain('## 発表')
+    const st = await s.core.callTool('topic_status', { runId }, { grant: s.grant })
+    expect(st.text).toContain(`候補集め: 終わりました（信号: 急上昇 2語・発表 ${notices}件・掘り下げの候補 0語`)
+    expect(st.text).not.toContain(GUIDE_SENTINEL)
+  })
+
+  it('知ってる語の信号は黙って落とし（数にも入れない）、前に届けた語の信号に「届けた: M/D」。掘り下げの候補は前の言葉のつながる言葉（いまの説明で知ってる語は落とす）', async () => {
+    const s = await setup()
+    const known = '作り物の知ってる語'
+    const delivered = '作り物の届けた語'
+    const related = '作り物のつながる語'
+    // 掘り下げの候補のうち、いまの説明で知ってる語（落とす）と、前の説明で知ってる語（説明が新しくなったので残す）
+    const relatedKnown = '作り物の知ってるつながる語'
+    const relatedOld = '作り物の前に知ってたつながる語'
+    // 辞書の今の形と届けた語の表（束が写しに入った形）を直に作る
+    const entries = [known, delivered, related, relatedKnown, relatedOld].map((key) => ({
+      termId: termIdOf(key),
+      key,
+      term: key,
+      aliases: [],
+      explanation: `作り物の説明 ${key}`,
+      asOf: key === relatedKnown || key === relatedOld ? '2026-11' : null,
+      rev: 1,
+      ...(key === known || key === delivered ? { reading: 'つくりもの' } : {}),
+    }))
+    s.core.store.transaction(() => {
+      s.core.dictionary.apply(entries, false)
+      s.core.dictionary.applyDelivered('2026-11-18-20', '2026-11-18', 1, [
+        {
+          termId: termIdOf(delivered),
+          kind: 'trend',
+          field: 'economy',
+          subject: 'term',
+          related: [related, relatedKnown, relatedOld].map((k) => termIdOf(k)),
+        },
+      ])
+    })
+    const runId = await run(s, 'trial', true)
+    // 知ってる語（いまの説明で）: 写しの知ってるに入れる
+    const putKnown = (key: string, asOf: string | null) =>
+      s.core.store.putMirror({
+        name: `knownTerms:${termIdOf(key)}`,
+        tbl: 'knownTerms',
+        id: termIdOf(key),
+        updUs: 1,
+        updated: '2026-11-19T00:00:00Z',
+        hash: 'h',
+        device: 'd',
+        lite: JSON.stringify({ term: key, asOf, on: true }),
+      })
+    putKnown(known, null)
+    putKnown(relatedKnown, '2026-11')
+    putKnown(relatedOld, '2026-05')
+    seedSignal(s.core, runId, 1, { term: known })
+    seedSignal(s.core, runId, 2, { term: delivered })
+    const sig = await s.core.callTool('topic_list_candidates', { runId, section: 'signals' }, { grant: s.grant })
+    expect(sig.text).toContain('急上昇 1語')
+    expect(sig.text).not.toContain(known)
+    expect(sig.text).toContain(`『${delivered}』 検索 2万+ 届けた: 11/18`)
+    const deep = await s.core.callTool('topic_list_candidates', { runId, section: 'deepen' }, { grant: s.grant })
+    // 分野は、最後にこの語をつながる言葉に入れた前の言葉の分野（候補の語そのものの分野ではない）
+    expect(deep.text).toContain(
+      `${termIdOf(related)} ${related}｜前の言葉 1語（${termIdOf(delivered)}「${delivered}」）｜前の言葉の分野: 経済・お金`,
+    )
+    expect(deep.text).toContain(`${termIdOf(relatedOld)} ${relatedOld}｜前の言葉 1語`)
+    expect(deep.text).not.toContain(relatedKnown)
+    expect(deep.text).toMatch(/分野ごとの最後に出た日（古い順）: 経済・お金 11\/18／まだ出ていない分野: /)
+    // 数の行も落とした後の数（topic_list_candidates と topic_status で同じ）
+    expect(deep.text).toContain('掘り下げの候補 2語')
+    const st = await s.core.callTool('topic_status', { runId }, { grant: s.grant })
+    expect(st.text).toContain('掘り下げの候補 2語')
+    expect(st.text).not.toContain(relatedKnown)
+  })
+
+  it('topic_read_article は信号の候補（id でも急上昇の一覧の URL でも）を「本文の無い信号です」で断り、取りに行かない', async () => {
+    const s = await setup()
+    const runId = await run(s)
+    const cid = seedSignal(s.core, runId, 1, { term: '作り物の急上昇の語' })
+    const byId = await read(s, runId, cid)
+    expect(byId.isError).toBe(true)
+    expect(byId.text).toContain(SIGNAL_REFUSAL)
+    const byUrl = await read(s, runId, s.core.store.candidate(runId, cid)!.url)
+    expect(byUrl.text).toContain(SIGNAL_REFUSAL)
+    expect(s.news.calls).toHaveLength(0)
+    expect(byId.text).not.toContain(GUIDE_SENTINEL)
+    // 信号の候補は資料の控えにもならない（裏付けに使えない）
+    expect(materialForRef(s.core.store, runId, cid)).toBeNull()
   })
 })

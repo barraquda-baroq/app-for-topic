@@ -6,19 +6,24 @@
 // - 作り直し（束が減った時）は terms_next・term_forms_next に日をまたいで進め（1日の行の予算 RowBudget の中で）、終わったら入れ替える。
 //   その間は今の表で引ける（1.9 の (3)）。作り直しの間に届いた束は、今の表と作り直しの表の両方に当てる
 // - 引く時は、辞書の全部を読み込まない: 指した語・表記と、足す語の表記に当たる語だけの部分の辞書（subsetFor）を作り、domain の関数に渡す
-//   （resolveTermRef・termOverlapProblems・assembleTopic は、その表記に当たる語しか見ないので、全部の辞書と同じ答えになる。
+//   （resolveTermRef・termOverlapProblems・assembleWord は、その表記に当たる語しか見ないので、全部の辞書と同じ答えになる。
 //   test/unit/dictionary.test.ts で確かめる）
+// - 届けた語（言葉の版。作り直しの設計の 2.7・2.9・4.2）: 届けた日・種類・分野（term_words）・つながり（term_links）・掘り下げの候補
+//   （term_deepen）は、辞書の束（束の中身）ではなく DO の表で引く。表は束が写しに入った時にだけ書く（applyDelivered。版を足せた時だけ束が
+//   あるので、版を足さずに終わった回の語は届けたにならず、次の回でも候補に残る）。別名は terms の別名と term_forms の索引で引く
 import { normalizeIdText, termIdOf } from '../../../src/domain/ids'
 import { keyBaseOf, newerTermEntry, termFormsOf } from '../../../src/domain/terms'
-import type { TermEntry } from '../../../src/domain/types'
-import type { MirrorStore } from './store'
+import type { Field, TermEntry, WordKind } from '../../../src/domain/types'
+import type { DeepenRow, DeliveredRow, DeliveredWord, MirrorStore } from './store'
 
-/** 入力の用語の指し方（形を確かめる前の物も受ける。src/domain/input.ts の TermRefInput） */
-interface TermRefLike {
-  termId?: unknown
-  term?: unknown
-  new?: { key?: unknown; term?: unknown; aliases?: unknown }
-  revise?: { aliases?: unknown }
+/**
+ * 言葉の下書きの入力の、語を指す所（形を確かめる前の物も受ける。src/domain/input.ts の WordDraftInput の word・related・trigger）。
+ * 見出しの語・つながる言葉は { termId } か { new: { key, term, aliases } }、定番の元の語は trigger.from の termId
+ */
+interface WordInputLike {
+  word?: unknown
+  related?: unknown
+  trigger?: unknown
 }
 
 /** 作り直しの様子（meta 'dictRebuild'） */
@@ -53,6 +58,43 @@ export class Dictionary {
   /** 語の数（外した語も） */
   size(): number {
     return this.#store.termCount()
+  }
+
+  /** 束に入れた rev（辞書に無い語は 0）。束の語は、これより大きい rev の語だけ */
+  packedRev(termId: string): number {
+    return this.#store.packedRev(termId)
+  }
+
+  // ---------- 届けた語（term_words・term_links・term_deepen） ----------
+
+  /** 版の束の届けた言葉を当てる（束が写しに入った時。トランザクションの中で。同じ束を2回当てても同じ形）。書いた行の数 */
+  applyDelivered(editionId: string, date: string, at: number, words: readonly DeliveredWord[]): number {
+    return this.#store.applyDelivered(editionId, date, at, words)
+  }
+
+  /** その語を見出しとして届けた、いちばん新しい行（before は版の id ならその版より前の版、日付ならその日より前。無ければ null） */
+  delivered(termId: string, before?: string): DeliveredRow | null {
+    return this.#store.lastDelivered(termId, before)
+  }
+
+  /** その語を見出しとして届けた種類（before は delivered と同じ） */
+  deliveredKinds(termId: string, before?: string): Set<WordKind> {
+    return this.#store.deliveredKinds(termId, before)
+  }
+
+  /** 分野ごとの、最後に見出しとして届けた日 */
+  fieldLastDates(): Partial<Record<Field, string>> {
+    return this.#store.fieldLastDates()
+  }
+
+  /** 掘り下げの候補（上から limit 行。知ってる語・外した語はここでは落とさない。呼ぶ側が落とす） */
+  deepen(limit = 50): DeepenRow[] {
+    return this.#store.deepenRows(limit)
+  }
+
+  /** その語をつながる言葉に持つ前の言葉（届けた語）の termId（新しい版の順） */
+  linkFroms(toId: string, limit = 3): string[] {
+    return this.#store.linkFroms(toId, limit)
   }
 
   /**
@@ -118,7 +160,7 @@ export class Dictionary {
 
   /**
    * 指した語・表記と足す語に関わる部分の辞書（termId → 今の形。外した語も入る）。termIds・forms で指した語と、その表記に当たる語と、
-   * entries（足す語・同じ回の新しい語）の表記に当たる語を入れる。domain の resolveTermRef・termOverlapProblems・assembleTopic に渡すと、
+   * entries（足す語・同じ回の新しい語）の表記に当たる語を入れる。domain の resolveTermRef・termOverlapProblems・assembleWord に渡すと、
    * 全部の辞書を渡した時と同じ答えになる
    */
   subsetFor(refs: {
@@ -150,29 +192,33 @@ export class Dictionary {
   }
 
   /**
-   * 下書きの入力の用語を組み立てるための部分の辞書（assembleTopic の dict に渡す）。指した termId・表記、新しい語の key の termId と表記、
-   * 説明を新しくする語の別名、同じ回の新しい語（runEntries）を入れる
+   * 言葉の下書きの入力を組み立てるための部分の辞書（assembleWord の dict に渡す。src/domain/assemble.ts の WordAssembleContext.dict の注の語）:
+   * 見出しの語の termId・new の key の termId と表記（key の添え字を除いた形・key・term・別名）、つながる言葉の termId・new の key の termId と
+   * 表記、定番の元の語（trigger.from）、同じ回の新しい語（runEntries）と、それらの表記に当たる語（外した語も入る。term-retired で断るため）
    */
-  forInput(input: { terms?: readonly TermRefLike[] }, runEntries: readonly TermEntry[] = []): Map<string, TermEntry> {
+  forInput(input: WordInputLike, runEntries: readonly TermEntry[] = []): Map<string, TermEntry> {
     const termIds: string[] = []
     const forms: string[] = []
-    for (const ref of input.terms ?? []) {
-      if (!ref || typeof ref !== 'object') continue
-      if ('new' in ref && ref.new && typeof ref.new === 'object') {
-        const n = ref.new
+    const take = (ref: unknown) => {
+      if (!ref || typeof ref !== 'object' || Array.isArray(ref)) return
+      const r = ref as { termId?: unknown; new?: unknown }
+      if (r.new && typeof r.new === 'object') {
+        const n = r.new as { key?: unknown; term?: unknown; aliases?: unknown }
         if (typeof n.key === 'string') {
           termIds.push(termIdOf(n.key))
           forms.push(keyBaseOf(n.key), n.key)
         }
         if (typeof n.term === 'string') forms.push(n.term)
         if (Array.isArray(n.aliases)) for (const a of n.aliases) if (typeof a === 'string') forms.push(a)
-        continue
+        return
       }
-      if (typeof ref.termId === 'string') termIds.push(ref.termId)
-      if (typeof ref.term === 'string') forms.push(ref.term)
-      const aliases = ref.revise && typeof ref.revise === 'object' ? ref.revise.aliases : undefined
-      if (Array.isArray(aliases)) for (const a of aliases) if (typeof a === 'string') forms.push(a)
+      if (typeof r.termId === 'string') termIds.push(r.termId)
     }
+    take(input.word)
+    if (Array.isArray(input.related)) for (const r of input.related) take(r)
+    const t = input.trigger
+    if (t && typeof t === 'object' && typeof (t as { from?: unknown }).from === 'string')
+      termIds.push((t as { from: string }).from)
     return this.subsetFor({ termIds, forms, entries: runEntries })
   }
 

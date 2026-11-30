@@ -11,9 +11,9 @@ afterEach(() => {
 
 describe('ログの値', () => {
   it('決まった鍵の印（ツールの名前・誤りの種類・表・ホスト・出どころの id）は、そのまま出す', () => {
-    expect(logLine('tool_refused', { tool: 'topic_add_topics', code: 'writes_off' })).toEqual({
+    expect(logLine('tool_refused', { tool: 'topic_add_words', code: 'writes_off' })).toEqual({
       event: 'tool_refused',
-      tool: 'topic_add_topics',
+      tool: 'topic_add_words',
       code: 'writes_off',
     })
     expect(logLine('fetch_refused', { host: 'www.example.com', source: 'fake-ministry-1', table: 'termPacks' })).toEqual({

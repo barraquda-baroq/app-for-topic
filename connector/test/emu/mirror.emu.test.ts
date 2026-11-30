@@ -1,8 +1,9 @@
 // 写しを本番のアクセスルールで（B3。設計の 1.9・2.1・7. の「エミュレーター」）: 記録されたコネクタは、読ませる6つの表を table in の
 // 差分で読み（updated・__name__ の順と位置の続き）、既読（private）は読めない・表で絞らない問い合わせは断られる・消えないはずの表の数
 // （table == の count）と名前で読み直す（table == と __name__ の順）が通る・30日を過ぎた記録は写しに入れない・連携を解除すると 401。
+// 言葉の版（W4b）: 言葉の軽い行は決めた欄だけ（道しるべを持たない）・辞書の束の words が届けた語の表に入る。
 // 作り物の版（src/test/fixtures/fakeEditions.ts）だけを使い、エミュレーター（127.0.0.1）のほかへは出ない（test/support/netGuard.ts）
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { jstDateOf } from '../../../src/domain/jst'
 import { dictionaryOf, liveTerms } from '../../../src/domain/terms'
 import { adminDeleteConnector, emulatorRequest } from '../../../src/test/emulatorAdmin'
@@ -10,6 +11,9 @@ import { fakeRecordsOf, makeFakeMonth } from '../../../src/test/fixtures/fakeEdi
 import { FirestoreError } from '../../src/vault/firestore'
 import { mirrorQueries } from '../../src/vault/mirror'
 import { clearFirestore, drainAlarms, emuRules, EMU_PROJECT, pairedVault, prodRules, seedRecords, useRules } from './harness'
+
+// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
+vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 beforeAll(async () => {
   await useRules(prodRules)
@@ -62,6 +66,14 @@ describe('写し（本番のアクセスルール）', () => {
     expect(counts.reads).toBeUndefined()
     const want = liveTerms(dictionaryOf(m.editions.map((e) => e.termPack)))
     expect(v.core.store.allTerms().filter((e) => e.retired !== true).length).toBe(want.length)
+    // 束の words（版の order の言葉）が届けた語の表に入る。言葉の軽い行は道しるべ・利害の印を持たない
+    expect(v.core.store.deliveredCounts().words).toBe(m.editions.reduce((n, e) => n + e.termPack.words.length, 0))
+    for (const t of m.editions.flatMap((e) => e.topics)) {
+      const lite = v.core.store.getMirror(`topics:${t.id}`)!.lite
+      for (const a of t.articles) expect(lite).not.toContain(a.url)
+      expect(JSON.parse(lite)).not.toHaveProperty('articles')
+      expect(JSON.parse(lite)).not.toHaveProperty('interest')
+    }
     // 状態の道具も読める
     const st = await v.core.callTool('topic_status', {}, { grant: v.grant })
     expect(st.text).toContain('連携: 済み')

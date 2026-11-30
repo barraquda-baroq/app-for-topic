@@ -242,6 +242,25 @@ describe('一覧', () => {
     expect(() => createOutletDirectory(DEFAULT_OUTLET_LIST)).not.toThrow()
   })
 
+  it('府省・庁の印（gov。人の言葉の1段目の印 notice-name の控えの社）は、府省・庁の7つだけ。作り物の一覧は府省・庁に当たる4つだけ（〇〇協会は形が site でも府省でない）', () => {
+    expect(DEFAULT_OUTLET_LIST.outlets.filter((o) => o.gov === true).map((o) => o.name)).toEqual([
+      '首相官邸',
+      '内閣府',
+      'デジタル庁',
+      '厚生労働省',
+      '消防庁',
+      '気象庁',
+      '国土交通省',
+    ])
+    expect(FAKE_OUTLET_LIST.outlets.filter((o) => o.gov === true).map((o) => o.name)).toEqual([
+      FAKE_CREDIT_OUTLETS.site,
+      FAKE_CREDIT_OUTLETS.title,
+      FAKE_CREDIT_OUTLETS.pdl,
+      FAKE_CREDIT_OUTLETS.jma,
+    ])
+    expect(FAKE_OUTLET_LIST.outlets.find((o) => o.name === FAKE_CREDIT_OUTLETS.noLink)?.credit?.form).toBe('site')
+  })
+
   it('ふだんの一覧: どの社にも出典の書き方（8つの形のどれか）があり、リンクは新しい窓で開く。読んだ所（vias）は空', () => {
     for (const o of DEFAULT_OUTLET_LIST.outlets) {
       expect([o.name, o.credit && CREDIT_FORMS.includes(o.credit.form)]).toEqual([o.name, true])

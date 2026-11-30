@@ -1,13 +1,13 @@
 // Firestore への書き込み（作るだけ）。NS の connector/src/vault/writer.ts を写し、TS の表と上限にした（設計の 1.1 の「書き込み」）。
 // 書き換え・削除・分けた文書・削除の印は書かない（アクセスルールでも書けない）。
-// - 書ける表は、コネクタが作る5つ（CONNECTOR_TABLES: 版・話題・訂正・辞書の束・作れなかった印）だけ。知ってる・既読は書かない
+// - 書ける表は、コネクタが作る5つ（CONNECTOR_TABLES: 版・言葉（表 topics）・訂正・辞書の束・作れなかった印）だけ。知ってる・既読は書かない
 //   （既読の置き場 private は作らない。D21）
 // - 1件の記録の json は表ごとの上限（RECORD_LIMITS.json。ルールの connectorCreate と同じ値）まで。id は表ごとの形（ID_PATTERNS）
 // - 文書の形はアプリと同じ（src/sync/codec.ts の encodeRecord・recordDocOf の8つの欄）。updated はサーバー時刻（REQUEST_TIME）、
 //   device は claude-connector
 // - 「無い時だけ作る」（currentDocument.exists = false）。内容から作った id なので、同じ結果を2回送っても1つしかできない
 // - 送る前に、アプリと同じ decodeDoc で読み戻せることを確かめる（アプリで「読み取れませんでした」にならないように）
-// - 1回の commit は 100件まで（groups。TS の1回の呼び出しは話題5本と束で 100 に届かないが、NS の形のまま残す）
+// - 1回の commit は 100件まで（groups。TS の1回の呼び出しは言葉5つ、または束と版で 100 に届かないが、NS の形のまま残す）
 import { ID_PATTERNS, isRecordIdFor } from '../../../src/domain/ids'
 import { RECORD_LIMITS } from '../../../src/domain/limits'
 import {
@@ -17,7 +17,7 @@ import {
   type Edition,
   type EditionFail,
   type TermPack,
-  type Topic,
+  type WordItem,
 } from '../../../src/domain/types'
 import { decodeDoc, encodeRecord, placeOf, recordDocOf } from '../../../src/sync/codec'
 import { stableStringify } from '../../../src/domain/equal'
@@ -35,7 +35,7 @@ export const WRITABLE_TABLES: ReadonlySet<string> = new Set<string>(CONNECTOR_TA
 /** 書く記録（表と記録） */
 export type WritableRecord =
   | { table: 'editions'; record: Edition }
-  | { table: 'topics'; record: Topic }
+  | { table: 'topics'; record: WordItem }
   | { table: 'corrections'; record: CorrectionRecord }
   | { table: 'termPacks'; record: TermPack }
   | { table: 'editionFails'; record: EditionFail }
@@ -57,7 +57,7 @@ export class EncodeError extends Error {
 
 const LIMIT_LABEL: Record<ConnectorTableName, string> = {
   editions: '版',
-  topics: '話題',
+  topics: '言葉',
   corrections: '訂正',
   termPacks: '辞書の束',
   editionFails: '作れなかった印',

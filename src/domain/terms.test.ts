@@ -73,6 +73,19 @@ describe('表記', () => {
     expect(termFormsOf(entry('与党（日本）', { aliases: ['政権与党', 'ＡＢＣ'] }))).toEqual(['与党', '政権与党', 'abc'])
   })
 
+  it('形の読めない語（別名の並びが無い・文字でない欄・null）でも投げず、読める欄の表記だけを返す。liveTerms は形の読めない語を入れない', () => {
+    expect(termFormsOf({ key: '〇〇法', term: '〇〇法' } as never)).toEqual(['〇〇法'])
+    expect(termFormsOf({ key: '〇〇法', term: 3, aliases: ['〇〇の法', 7, null] } as never)).toEqual(['〇〇法', '〇〇の法'])
+    expect(termFormsOf(null as never)).toEqual([])
+    const dict = new Map([
+      ['t1', entry('A 党')],
+      ['t2', null as never],
+      ['t3', 'x' as never],
+    ])
+    expect(liveTerms(dict).map((e) => e.key)).toEqual(['A 党'])
+    expect(() => termOverlapProblems([entry('B 党', { aliases: undefined as never })], dict)).not.toThrow()
+  })
+
   it('key の括弧の添え字だけ違う語どうしの重なりは通す', () => {
     const dict = dictionaryOf([{ entries: [entry('与党（日本）')] }])
     expect(termOverlapProblems([entry('与党（米国）')], dict)).toEqual([])

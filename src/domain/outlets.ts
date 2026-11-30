@@ -67,6 +67,11 @@ export interface OutletEntry {
   linkOpen?: LinkOpen
   /** 役（省くと 'backing'。'signal' の社の URL は出典にできない） */
   role?: OutletRole
+  /**
+   * 府省・庁の社（〔問F〕の A の1段目: 人の言葉の印 notice-name は、この社の発表の控えで名前を確かめた時だけ。コネクタの
+   * connector/src/vault/drafts.ts の personMarkOf が読む）。出典の書き方の形（site など）は府省でない社も使うので、形では決めない
+   */
+  gov?: true
 }
 
 /** 社の名前の一覧と、読んだ所の一覧 */
@@ -146,6 +151,7 @@ export const DEFAULT_OUTLET_LIST: OutletList = {
       hosts: ['www.kantei.go.jp'],
       credit: { form: 'site', siteName: '首相官邸ホームページ' },
       linkOpen: 'new-window',
+      gov: true,
     },
     {
       name: '内閣府',
@@ -153,6 +159,7 @@ export const DEFAULT_OUTLET_LIST: OutletList = {
       hosts: ['www.cao.go.jp'],
       credit: { form: 'pdl', siteName: '内閣府ホームページ' },
       linkOpen: 'new-window',
+      gov: true,
     },
     {
       name: 'デジタル庁',
@@ -160,6 +167,7 @@ export const DEFAULT_OUTLET_LIST: OutletList = {
       hosts: ['www.digital.go.jp'],
       credit: { form: 'title', org: 'デジタル庁' },
       linkOpen: 'new-window',
+      gov: true,
     },
     {
       name: '厚生労働省',
@@ -167,6 +175,7 @@ export const DEFAULT_OUTLET_LIST: OutletList = {
       hosts: ['www.mhlw.go.jp'],
       credit: { form: 'site', siteName: '厚生労働省ホームページ' },
       linkOpen: 'new-window',
+      gov: true,
     },
     {
       name: '消防庁',
@@ -174,6 +183,7 @@ export const DEFAULT_OUTLET_LIST: OutletList = {
       hosts: ['www.fdma.go.jp'],
       credit: { form: 'site', siteName: '消防庁ホームページ' },
       linkOpen: 'new-window',
+      gov: true,
     },
     {
       name: '気象庁',
@@ -181,6 +191,7 @@ export const DEFAULT_OUTLET_LIST: OutletList = {
       hosts: ['www.data.jma.go.jp'],
       credit: { form: 'jma' },
       linkOpen: 'new-window',
+      gov: true,
     },
     {
       name: '国土交通省',
@@ -188,6 +199,7 @@ export const DEFAULT_OUTLET_LIST: OutletList = {
       hosts: ['www.mlit.go.jp'],
       credit: { form: 'site', siteName: '国土交通省ウェブサイト' },
       linkOpen: 'new-window',
+      gov: true,
     },
     {
       name: 'Global Voices',

@@ -13,7 +13,10 @@ import type { MakerNames } from '../../domain/assemble'
 import { CC_BY_3_NAME, CC_BY_3_URL } from '../../domain/credit'
 import { CC0_NAME, CC0_URL, CC_BY_SA_4_NAME, CC_BY_SA_4_URL, createOutletDirectory, type OutletList } from '../../domain/outlets'
 
-/** 出典の書き方の形ごとの作り物の社（段階3の5つと言葉の版の3つ。noLink はリンクにしない社） */
+/**
+ * 出典の書き方の形ごとの作り物の社（段階3の5つと言葉の版の3つ。noLink はリンクにしない社）。府省・庁に当たるのは site・title・pdl・jma の4つで、
+ * 一覧では gov を持つ（人の言葉の印の決まり。noLink の〇〇協会は出典の書き方が site でも府省でない社）
+ */
 export const FAKE_CREDIT_OUTLETS = {
   site: '〇〇省',
   title: '△△庁',
@@ -40,6 +43,7 @@ export const FAKE_OUTLET_LIST: OutletList = {
       hosts: ['example.com'],
       credit: { form: 'site', siteName: '〇〇省ホームページ' },
       linkOpen: 'new-window',
+      gov: true,
     },
     {
       name: FAKE_CREDIT_OUTLETS.title,
@@ -47,6 +51,7 @@ export const FAKE_OUTLET_LIST: OutletList = {
       hosts: ['example.com'],
       credit: { form: 'title', org: '△△庁' },
       linkOpen: 'new-window',
+      gov: true,
     },
     {
       name: FAKE_CREDIT_OUTLETS.pdl,
@@ -54,8 +59,16 @@ export const FAKE_OUTLET_LIST: OutletList = {
       hosts: ['example.com'],
       credit: { form: 'pdl', siteName: '▽▽府ホームページ' },
       linkOpen: 'new-window',
+      gov: true,
     },
-    { name: FAKE_CREDIT_OUTLETS.jma, aliases: [], hosts: ['example.com'], credit: { form: 'jma' }, linkOpen: 'new-window' },
+    {
+      name: FAKE_CREDIT_OUTLETS.jma,
+      aliases: [],
+      hosts: ['example.com'],
+      credit: { form: 'jma' },
+      linkOpen: 'new-window',
+      gov: true,
+    },
     {
       name: FAKE_CREDIT_OUTLETS.ccBy,
       aliases: [],

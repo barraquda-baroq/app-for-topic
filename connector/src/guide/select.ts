@@ -1,18 +1,18 @@
 // 選ぶ係の決まりの文（topic_get_guide の select。段階3の設計の 4.8・4.13・1.7 の (5)・(8)）。3,000字まで（test/unit/guide.test.ts）。
-// - 数（本数・門・予備・ジャンルの最大・重大印の数）は RECORD_NORMS（src/domain/limits.ts。Q17 の今の決め方 A）から差し込む
+// - 数（本数・門・予備・ジャンルの最大・重大印の数）は WORD_NORMS（src/domain/limits.ts。Q17 の今の決め方 A）から差し込む
 // - ジャンルの割り振りの表の「多い出どころ」・世界の出どころ・市民メディアの出どころ・電文の出どころ（jma-xml）の重大印の目安の見出しは、出どころの data
 //   （connector/src/fetch/sources.ts の hints・body。電文の出どころは jmaSourceOf）と種類の表（connector/src/fetch/jma.ts の JMA_KINDS）から差し込む。
 //   この文の中に出どころの名前を書き込まない（出どころを足した時に決まりの文も合う）
 // - 分け方で迷った例の答えは GENRE_EXAMPLES（Q15 の答え A。2026-11-20 に決まった。変える時に直すのはこの並びだけ）
 // - モデルの名前・人の名前・本物の記事の言葉は書かない
 import { GENRE_LABELS } from '../../../src/domain/fixedTexts'
-import { RECORD_NORMS } from '../../../src/domain/limits'
+import { WORD_NORMS } from '../../../src/domain/limits'
 import type { Genre } from '../../../src/domain/types'
 import { JMA_KINDS } from '../fetch/jma'
 import { jmaSourceOf, type SourceConfig } from '../fetch/sources'
 
 /** 1つの出どころから選べる本数（版の半分まで。同じ役所の発表で上を埋めない。4.13 の配分の 4） */
-export const PER_SOURCE_MAX = Math.ceil(RECORD_NORMS.editionTopics / 2)
+export const PER_SOURCE_MAX = Math.ceil(WORD_NORMS.editionWords / 2)
 /** 市民メディアの記事（RSS の全文を本文にする出どころ）から選べる本数（4.13 の配分の 5） */
 export const FEED_MAX = 2
 /**
@@ -46,7 +46,7 @@ export const GENRE_ROWS: readonly { genre: Genre; what: string }[] = [
 export const GENRE_EXAMPLES: readonly string[] = [
   '交通の障害は、原因が工事でも事故・事件',
   'AI の企業のトップの不祥事は、AI が主題でなければ経済',
-  `政治が${RECORD_NORMS.genrePerEdition.max}本に達したら、経済とも取れる話題は経済へ回してよい`,
+  `政治が${WORD_NORMS.genrePerEdition.max}本に達したら、経済とも取れる話題は経済へ回してよい`,
   '値上げは経済',
   '海外での日本代表の試合は国内',
   '主体が分からない時は、起きた所で国内・世界',
@@ -100,7 +100,7 @@ export function genreTable(sources: readonly SourceConfig[]): string[] {
 
 /** 選ぶ係の決まりの文 */
 export function selectGuide(sources: readonly SourceConfig[]): string {
-  const N = RECORD_NORMS
+  const N = WORD_NORMS
   const feeds = feedSources(sources)
   const world = worldSources(sources)
   const jma = jmaSourceOf(sources)
@@ -115,7 +115,7 @@ export function selectGuide(sources: readonly SourceConfig[]): string {
     '- 前の版で出典にした発表は、コネクタが候補から除いてある（同じ発表を2回は使わない）。',
     '',
     '## 本数',
-    `- 目安${N.editionTopics}本と予備${N.editionSpares}本を選ぶ。読める候補が少なければ、選べた本数だけでよい。`,
+    `- 目安${N.editionWords}本と予備${N.editionSpares}本を選ぶ。読める候補が少なければ、選べた本数だけでよい。`,
     `- 使える候補が${N.editionGate}本に届かない時は、選ばずに「作れない」とだけ返す。`,
     '',
     '## 配分',

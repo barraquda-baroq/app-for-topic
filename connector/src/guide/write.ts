@@ -1,20 +1,20 @@
 // 書く係の決まりの文（topic_get_guide の write。段階3の設計の 4.8・4.13・仕様 5.1〜5.12・15.5）。6,000字まで（test/unit/guide.test.ts）。
-// - 数（字数・語の数・強調の量・本数・資料の数）は RECORD_LIMITS・RECORD_NORMS（src/domain/limits.ts）と READ_LIMITS（select.ts）から差し込む
+// - 数（字数・語の数・強調の量・本数・資料の数）は RECORD_LIMITS・WORD_NORMS（src/domain/limits.ts）と READ_LIMITS（select.ts）から差し込む
 // - 出どころごとの決まり（sources.ts の notes）・電文の出どころの決まり（jmaSourceOf の notes）・英語の記事の出どころ（RSS の全文を本文にする
 //   出どころ）は、出どころの data から差し込む。この文の中に出どころの名前を書き込まない
 // - 締め切りの時刻は書かない（回ごとに違う。答えの頭の「書く係の締め切りまで n分」と topic_begin_run の答えが正。B1 の open を決めた所）
 // - 作り物の短い例は4つだけ（強調の要素ごとの書き方・対立見解なし・確かめられなかった当事者・発表の言い分の書き方。設計の 4.8）。
 //   作り物の社の名前（作り物の社の一覧の名前）は使わない（公開する形の確かめ bundle-check が落ちる）
-import { RECORD_LIMITS, RECORD_NORMS, SOURCE_BODY_MIN_CHARS } from '../../../src/domain/limits'
+import { RECORD_LIMITS, WORD_NORMS, SOURCE_BODY_MIN_CHARS } from '../../../src/domain/limits'
 import { jmaSourceOf, type SourceConfig } from '../fetch/sources'
 import { DRAFTS_PER_RUN } from '../vault/drafts'
 import { feedSources, namesOf, READ_LIMITS } from './select'
 
 /** 書く係の決まりの文 */
 export function writeGuide(sources: readonly SourceConfig[]): string {
-  const T = RECORD_LIMITS.topic
+  const T = RECORD_LIMITS.word
   const E = RECORD_LIMITS.emphasis
-  const N = RECORD_NORMS
+  const N = WORD_NORMS
   const jma = jmaSourceOf(sources)
   const feeds = feedSources(sources)
   const lines = [

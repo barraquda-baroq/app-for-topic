@@ -2,7 +2,7 @@
 // データの形の版・その枠の版がもうある・同じ枠の回が動いている・1日の数）、回の物を消す時（版か作れなかった印の後・期限・訂正だけの回の
 // 控えの1時間）、alarm のやる事の表（候補集めの続き・毎日の決まりの読み・気象庁の見張り（data が 'ok' の時だけ）・回の期限・写しの続き）、
 // topic_status(runId) の待ち、ホストごとの次に取ってよい時刻の予約
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { RUN_ID_RE } from '../../../src/domain/ids'
 import { fakeRecordsOf, makeFakeEdition } from '../../../src/test/fixtures/fakeEditions'
 import type { ToolCallContext, VaultCore } from '../../src/vault/core'
@@ -23,6 +23,9 @@ import { drainAlarms, pairedCore, seedRecords, type Clock } from '../support/har
 /** 日本時間の時刻（2026-11-19） */
 const jst = (h: number, m = 0, day = 19) => Date.UTC(2026, 10, day, h - 9, m, 0)
 const MODEL = 'fake-writer-model'
+
+// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
+vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 async function setup(now: number, opts: Parameters<typeof pairedCore>[1] = {}) {
   const fake = new FakeFirebase()
@@ -166,14 +169,17 @@ describe('回を始める（topic_begin_run）', () => {
 })
 
 describe('回を使う（種類・期限・終わった回）', () => {
-  it('道具ごとの種類の表: 訂正だけの回で候補・下書き・話題・版・作れなかった印は使えない。試しの回で作れなかった印は使えない', async () => {
+  it('道具ごとの種類の表: 訂正だけの回で候補・下書き（一覧・読む・置く・照合）・言葉・版・作れなかった印は使えない。試しの回で作れなかった印は使えない', async () => {
     const { core, grant } = await setup(jst(10, 16))
     const corr = runIdOf((await begin(core, grant, { kind: 'correction' })).text)
     const trial = runIdOf((await begin(core, grant, { kind: 'trial' })).text)
     for (const tool of [
       'topic_list_candidates',
       'topic_list_drafts',
-      'topic_add_topics',
+      'topic_get_draft',
+      'topic_save_draft',
+      'topic_check_draft',
+      'topic_add_words',
       'topic_add_edition',
       'topic_add_edition_fail',
     ]) {
@@ -230,7 +236,7 @@ describe('回を使う（種類・期限・終わった回）', () => {
     expect(core.store.runCount(runId, 'calls')).toBe(4)
   })
 
-  it('版か作れなかった印の後（finishRun）は、候補・控え・下書き・数え・新しい語・probe を消し、覚え書きだけ残す', async () => {
+  it('版か作れなかった印の後（finishRun）は、候補・道しるべ・控え・下書き・数え・新しい語・probe を消し、覚え書きだけ残す', async () => {
     const { core, grant } = await setup(jst(10, 16))
     const runId = runIdOf((await begin(core, grant, { kind: 'trial', probe: 'sources' })).text)
     const s = core.store
@@ -247,6 +253,8 @@ describe('回を使う（種類・期限・終わった回）', () => {
         readable: true,
       },
     ])
+    s.putGuideLinks(runId, 'c0001', [{ title: '作り物の記事の題', outletName: '作り物の社', url: 'https://example.com/n/1' }])
+    expect(s.guideLinks(runId, 'c0001')).toHaveLength(1)
     s.putMaterial({
       runId,
       url: 'https://example.com/a',
@@ -298,6 +306,7 @@ describe('回を使う（種類・期限・終わった回）', () => {
     expect(s.getRun(runId)!.collect).toEqual({ state: 'done' })
     expect(JSON.stringify(s.getRun(runId))).not.toContain('example.com')
     expect(s.candidates(runId)).toEqual([])
+    expect(s.guideLinks(runId, 'c0001')).toEqual([])
     expect(s.materials(runId)).toEqual([])
     expect(s.drafts(runId)).toEqual([])
     expect(s.runCounts(runId)).toEqual({})
@@ -395,7 +404,7 @@ function fakeWork(opts: { jma?: boolean; steps?: number } = {}) {
 }
 
 describe('alarm のやる事の表', () => {
-  it('候補集めの続きは、回を始めた時に置き、終わるまで続ける。topic_status(runId) は集め終わるまで待ち、読める候補の数だけを返す', async () => {
+  it('候補集めの続きは、回を始めた時に置き、終わるまで続ける。topic_status(runId) は集め終わるまで待ち、信号・発表・掘り下げの候補の数だけを返す', async () => {
     const { work, calls } = fakeWork()
     const { core, grant, clock } = await setup(jst(10, 16), { fetchWork: work })
     const runId = runIdOf((await begin(core, grant, { kind: 'edition' })).text)
@@ -408,7 +417,7 @@ describe('alarm のやる事の表', () => {
     expect(status.text).toMatch(/候補集め: (集めています|終わりました)/)
     await drainAlarms(core, clock)
     const done = await core.callTool('topic_status', { runId }, { grant })
-    expect(done.text).toContain('候補集め: 終わりました（読める候補 1件）')
+    expect(done.text).toContain('候補集め: 終わりました（信号: 急上昇 0語・発表 1件・掘り下げの候補 0語）')
     expect(done.text).not.toContain('題1')
     expect(calls.filter((c) => c.startsWith('collect:'))).toHaveLength(2)
     expect(core.store.task(`collect:${runId}`)).toBeNull()
@@ -420,7 +429,7 @@ describe('alarm のやる事の表', () => {
     const { core, grant } = await setup(jst(10, 16), { fetchWork: work, clock })
     const runId = runIdOf((await begin(core, grant, { kind: 'trial' })).text)
     const r = await core.callTool('topic_status', { runId }, { grant })
-    expect(r.text).toContain('候補集め: 終わりました（読める候補 1件）')
+    expect(r.text).toContain('候補集め: 終わりました（信号: 急上昇 0語・発表 1件・掘り下げの候補 0語）')
   })
 
   it('毎日の決まりの読み: 夜の仕事が置き、済むと今日の印。cron が動かなかった日は、その日の最初の回が置く', async () => {

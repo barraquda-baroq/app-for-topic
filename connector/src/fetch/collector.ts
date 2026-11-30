@@ -18,7 +18,8 @@ import { log } from '../log'
 import type { VaultCore } from '../vault/core'
 import type { TaskStep } from '../vault/runs'
 import type { CandidateRow, CollectState, MaterialRow, RunRow } from '../vault/store'
-import { recentTopics } from '../vault/tools/read'
+import { noticeKeyOf } from '../vault/mirror'
+import { recentWords } from '../vault/tools/read'
 import { stripMarks } from '../vault/tools/common'
 import { agentCounts, decidePath, hostRulesData, hostStateOf, crawlDelayOf } from './robots'
 import {
@@ -148,7 +149,10 @@ class Ctx {
   readonly run: RunRow
   readonly c: Collect
   readonly store: VaultCore['store']
-  /** 前の版（直近3日・6版）の出典の URL（いつも候補から除く） */
+  /**
+   * 前の版（直近3日・6版）の言葉のきっかけの鍵（WordLite.triggerKey。発表は URL の指紋 noticeKeyOf）。前の版のきっかけにした発表は、
+   * きっかけの候補から除く（裏付けには URL で読み直してよい。作り直しの設計の 4.3 の 1.）。急上昇の語の鍵は信号の段（W5a）が使う
+   */
   readonly prev: Set<string>
   /** 回を始めた日（日本時間） */
   readonly today: string
@@ -159,7 +163,9 @@ class Ctx {
     this.c = c
     this.store = core.store
     this.today = jstDateOf(run.started)
-    this.prev = new Set(recentTopics(core, run.started).flatMap((g) => g.topics.flatMap((t) => t.urls)))
+    this.prev = new Set(
+      recentWords(core, run.started).flatMap((g) => g.words.flatMap((t) => (t.triggerKey ? [t.triggerKey] : []))),
+    )
   }
   count(src: string, key: string, n = 1) {
     this.store.addRunCount(this.run.runId, `src:${src}:${key}`, n)
@@ -414,7 +420,7 @@ async function admit(x: Ctx, src: SourceConfig, list: ListConfig, i: number, e: 
   const day = dayWindow(x.run.started)
   if ((t.dateOnly && t.published === x.today) || (!t.dateOnly && t.at > day.since && t.at <= day.until))
     x.pcount(src.id, `${lk}.day`)
-  if (x.prev.has(url)) {
+  if (x.prev.has(noticeKeyOf(url))) {
     x.count(src.id, 'prev')
     return
   }
@@ -504,7 +510,7 @@ function stageJma(x: Ctx, src: SourceConfig, i: number, link: string, title: str
     return
   }
   if (!inWindow({ atMs: at, published: null, tags: [] }, x.widest, x.until)) return
-  if (x.prev.has(url)) {
+  if (x.prev.has(noticeKeyOf(url))) {
     x.count(src.id, 'prev')
     return
   }

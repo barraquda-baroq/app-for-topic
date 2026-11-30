@@ -130,11 +130,11 @@ export const MARK_CLOSE = '>>>'
 export const FENCE_LABELS = {
   article: '資料の本文',
   candidates: '候補（資料）',
-  recent: '前の版の話題（資料）',
+  recent: '前の版の言葉（資料）',
   draft: '下書き（資料）',
   terms: '規約のページ（資料）',
   dictionary: '辞書（資料）',
-  topics: '訂正する話題（資料）',
+  topics: '訂正する言葉（資料）',
 } as const
 export type FenceLabel = (typeof FENCE_LABELS)[keyof typeof FENCE_LABELS]
 

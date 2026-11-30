@@ -2,24 +2,41 @@
 // - 問い合わせは読ませる6つの表（CLAUDE_READ_TABLES）に table in で絞る（ルールが表で読みを絞るため。設計の 2.1）。順は updated・__name__ で、
 //   前に読んだ最後の文書の [updated, 名前] の後ろ（startAt・before: false）から N 件ずつ（同じ時刻の文書も名前の順で必ず次に来る）。
 //   形は src/test/connectorQueries.ts の CONNECTOR_QUERIES の1つ目（test/unit/mirror.test.ts で確かめる）
-// - 全文は持たない。表ごとの軽い行（lite）だけを持つ: 版（order・枠・窓）・話題（版・threadId・地域・ジャンル・見出し・要約の頭・順位・
-//   出典の URL）・訂正（話題・文）・作れなかった印（版・種類）・知ってる（表記・時点・on）・辞書の束（版と語の数。語は辞書の今の形に当てる）
+// - 全文は持たない。表ごとの軽い行（lite）だけを持つ: 版（order・枠・窓）・言葉（WordLite。欄を選んで写す）・訂正（言葉・文）・
+//   作れなかった印（版・種類）・知ってる（表記・時点・on）・辞書の束（版と語の数。語は辞書の今の形に当て、words は届けた語の表に当てる）
+// - 言葉の軽い行（WordLite。作り直しの設計の 4.2）は、決めた欄だけを記録から選んで写す（pick。{...rest} で広げない。後で記録に欄を足しても
+//   写しに入らない）: id・版・順位・種類・人か・分野・見出しの語・termId・読み・一言で の頭・きっかけの種類・triggerKey・前に届けた日。
+//   記事への道しるべ（articles）・利害の印（interest）・説明の裏付け・本文は持たない。triggerKey（急上昇の語をそろえた物か、発表の URL の
+//   指紋）はコネクタが比べるだけで、道具の答えに出さない
+// - 辞書の束が写しに入った時（取り込みと、書いた束の putOwn）に、束の words（版の order の言葉）を届けた語の表（term_words・term_links・
+//   term_deepen）に当てる（作り直しの設計の 2.7。版を足せた時だけ束があるので、版を足せなかった回の語は届けたにならない。持ち主が変わって
+//   取り込み直した時も、クラウドの束から同じ表に戻る）
 // - 1ページを1つのトランザクションで保存し、位置も同じトランザクションで進める。もっと新しい updated の行がある記録は書き換えない
 //   （遅れて届いた古いページ）。取り込みの途中で写しを消した（reset）時は、その取り込みの続きを捨てる
 // - 記録はアプリと同じ decodeDoc（src/sync/codec.ts）で取り出す（指紋が合わない・TS が書く形でない文書は使わない）
-// - 30日: 版・話題・訂正・作れなかった印は、id の日付が30日を過ぎたら（isExpiredDocId。アプリと同じ日本時間の 0時の境）写しから消す
-//   （取り込む時も入れない）。クラウドに残っていても写しは先に消える（前の版の一覧・訂正する話題に出さない）
+// - 30日: 版・言葉・訂正・作れなかった印は、id の日付が30日を過ぎたら（isExpiredDocId。アプリと同じ日本時間の 0時の境）写しから消す
+//   （取り込む時も入れない）。クラウドに残っていても写しは先に消える（前の版の一覧・訂正する言葉に出さない）
 // - 消えないはずの表（辞書の束・知ってる）: 数（count。table ==）を写しと比べ（recount）、違えば、その表を名前の順に読み直して
 //   無くなった物を写しから外す（recheck。束が減った時は辞書を作り直す）。作業の字数（workBudget）で区切り、残りは alarm で続ける
 // - 1日の行の予算（RowBudget）を超える時は止める（位置を進めない。UTC の 0時の後に続ける）
-import { isExpiredDocId } from '../../../src/domain/ids'
+import { fingerprint } from '../../../src/domain/hash'
+import { isExpiredDocId, normalizeIdText, parseEditionId } from '../../../src/domain/ids'
 import { checkTermEntry } from '../../../src/domain/validate'
-import { CLAUDE_READ_TABLES, type ClaudeReadTableName, type TermEntry } from '../../../src/domain/types'
+import {
+  CLAUDE_READ_TABLES,
+  FIELD_VALUES,
+  isOneOf,
+  WORD_KIND_VALUES,
+  type ClaudeReadTableName,
+  type Field,
+  type TermEntry,
+  type WordKind,
+} from '../../../src/domain/types'
 import { decodeDoc } from '../../../src/sync/codec'
 import { log } from '../log'
 import type { Dictionary } from './dictionary'
 import type { CommitResult, FirestoreRest, FsDoc } from './firestore'
-import type { MirrorRow, MirrorStore } from './store'
+import type { DeliveredWord, MirrorRow, MirrorStore } from './store'
 import { fromFields, timestampMicros, type Timestamp } from './values'
 import { rowsOfCommit, type PreparedWrite } from './writer'
 
@@ -65,17 +82,34 @@ export interface EditionLite {
   order: string[]
   window: { since: string; until: string } | null
 }
-export interface TopicLite {
+/**
+ * 言葉の軽い行（表 topics の1件。作り直しの設計の 4.2 の mirror）。liteOf が記録から欄を1つずつ選んで作る（記録を広げて写さない）。
+ * articles（記事への道しるべ）・interest・sources・本文は持たない。triggerKey は道具の答えに出さない（コネクタが比べるだけ）
+ */
+export interface WordLite {
   editionId: string
-  threadId: string
-  region: string
-  genre: string
-  headline: string
-  /** 要約の頭 40字 */
-  summaryHead: string
   rank: number
-  /** 出典の URL（前の版で出典にした発表を候補から除く） */
-  urls: string[]
+  /** 'trend' | 'staple'（知らない値は '' ） */
+  kind: string
+  /** 'term' | 'person' */
+  subject: string
+  /** 分野（知らない値は ''） */
+  field: string
+  /** 見出しの語 */
+  word: string
+  termId: string
+  reading: string
+  /** 一言で の頭 40字 */
+  oneLineHead: string
+  /** きっかけの種類（'trends'・'notice'・'staple'。知らない種類・形の崩れた物は ''） */
+  triggerKind: string
+  /**
+   * きっかけの鍵（急上昇の語が記録にある時はそれを NFKC でそろえた物 's:…'、発表は URL の指紋 'u:…'。定番・急上昇の語が記録に無い時は null）。
+   * 前の版のきっかけと同じ信号を除くために比べるだけで、道具の答えに出さない
+   */
+  triggerKey: string | null
+  /** 前に見出しとして届けた日（記録の prevDate） */
+  prevDate: string | null
 }
 export interface CorrectionLite {
   topicId: string
@@ -99,7 +133,7 @@ export interface PackLite {
 
 export interface LiteOf {
   editions: EditionLite
-  topics: TopicLite
+  topics: WordLite
   corrections: CorrectionLite
   editionFails: EditionFailLite
   knownTerms: KnownLite
@@ -128,8 +162,22 @@ const pageSizeFor = (size: number, count: number, workBudget: number): number =>
   const avg = count ? size / count : 0
   return avg > 5_000 ? Math.max(PAGE_MIN, Math.min(PAGE_MAX, Math.floor(workBudget / 2 / avg))) : PAGE_MAX
 }
-/** 要約の頭の字数（前の版の話題・訂正する話題の短い形） */
-export const SUMMARY_HEAD_CHARS = 40
+/** 一言で の頭の字数（前の版の言葉・訂正する言葉の短い形） */
+export const ONE_LINE_HEAD_CHARS = 40
+
+/** 信号の鍵（急上昇の語を NFKC でそろえた物。WordLite.triggerKey の 's:…'。候補の信号の語と比べる） */
+export const signalKeyOf = (term: string): string => `s:${normalizeIdText(term)}`
+
+/** 発表の鍵（URL の指紋。WordLite.triggerKey の 'u:…'） */
+export const noticeKeyOf = (url: string): string => `u:${fingerprint(url.trim(), 12)}`
+
+/** 記録の trigger から鍵を作る（急上昇の語が記録に無い時・定番・形の崩れた物は null） */
+export function triggerKeyOf(trigger: unknown): string | null {
+  if (!isObj(trigger)) return null
+  if (trigger.kind === 'trends') return typeof trigger.term === 'string' && trigger.term.trim() ? signalKeyOf(trigger.term) : null
+  if (trigger.kind === 'notice') return typeof trigger.url === 'string' && trigger.url.trim() ? noticeKeyOf(trigger.url) : null
+  return null
+}
 
 /** 読み直しの様子（meta 'recheck'。表ごとに、最後に読んだ文書の名前） */
 export interface RecheckState {
@@ -182,12 +230,22 @@ export const mirrorQueries = {
   },
 }
 
-/** 届いた文書を読んだ物 */
+/** 届いた文書を読んだ物（辞書の束は語と、届けた言葉（words）も） */
 type Parsed =
-  | { kind: 'row'; row: MirrorRow; entries: TermEntry[] | null; expired: boolean }
+  | { kind: 'row'; row: MirrorRow; entries: TermEntry[] | null; pack: PackWords | null; expired: boolean }
   | { kind: 'skip'; reason: string; name: string }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+/** 辞書の束の届けた言葉（words。人かは写しの言葉から） */
+interface PackWords {
+  editionId: string
+  /** 束を作った時刻（掘り下げの候補の最後に指された時刻） */
+  at: number
+  words: Omit<DeliveredWord, 'subject'>[]
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const head = (text: string, n: number) => {
   const one = text.replace(/\s+/g, ' ').trim()
@@ -208,17 +266,24 @@ export function liteOf(table: ClaudeReadTableName, rec: Record<string, unknown>)
         window: w ? { since: String(w.since), until: String(w.until) } : null,
       } satisfies EditionLite
     }
-    case 'topics':
+    case 'topics': {
+      // 欄を1つずつ選ぶ（記録を広げて写さない。articles・interest・sources・本文は持たない）
+      const t = isObj(rec.trigger) ? rec.trigger : null
       return {
         editionId: s(rec.editionId),
-        threadId: s(rec.threadId) || s(rec.id),
-        region: s(rec.region),
-        genre: s(rec.genre),
-        headline: s(rec.headline),
-        summaryHead: head(s(rec.summary), SUMMARY_HEAD_CHARS),
         rank: typeof rec.rank === 'number' ? rec.rank : 0,
-        urls: Array.isArray(rec.sources) ? rec.sources.map((x) => (isObj(x) ? s(x.url) : '')).filter((u) => u !== '') : [],
-      } satisfies TopicLite
+        kind: s(rec.kind),
+        subject: s(rec.subject),
+        field: s(rec.field),
+        word: s(rec.word),
+        termId: s(rec.termId),
+        reading: s(rec.reading),
+        oneLineHead: head(s(rec.oneLine), ONE_LINE_HEAD_CHARS),
+        triggerKind: t && (t.kind === 'trends' || t.kind === 'notice' || t.kind === 'staple') ? t.kind : '',
+        triggerKey: triggerKeyOf(t),
+        prevDate: typeof rec.prevDate === 'string' ? rec.prevDate : null,
+      } satisfies WordLite
+    }
     case 'corrections':
       return { topicId: s(rec.topicId), editionId: s(rec.editionId), text: s(rec.text) } satisfies CorrectionLite
     case 'editionFails':
@@ -241,6 +306,24 @@ export function liteOf(table: ClaudeReadTableName, rec: Record<string, unknown>)
 export function packEntriesOf(rec: Record<string, unknown>): TermEntry[] {
   if (!Array.isArray(rec.entries)) return []
   return rec.entries.filter((e): e is TermEntry => checkTermEntry(e).errors.length === 0)
+}
+
+const TERM_ID_RE = /^t[0-9a-z]{12}$/
+
+/** 束の届けた言葉（words。形の読める言葉だけ。版の id が読めない束は null） */
+export function packWordsOf(rec: Record<string, unknown>): PackWords | null {
+  const editionId = s(rec.editionId)
+  if (!parseEditionId(editionId) || !Array.isArray(rec.words)) return null
+  const words: Omit<DeliveredWord, 'subject'>[] = []
+  for (const w of rec.words) {
+    if (!isObj(w) || typeof w.termId !== 'string' || !TERM_ID_RE.test(w.termId)) continue
+    if (!isOneOf(WORD_KIND_VALUES, w.kind) || !isOneOf(FIELD_VALUES, w.field)) continue
+    const related = Array.isArray(w.related)
+      ? w.related.filter((r): r is string => typeof r === 'string' && TERM_ID_RE.test(r))
+      : []
+    words.push({ termId: w.termId, kind: w.kind as WordKind, field: w.field as Field, related })
+  }
+  return { editionId, at: typeof rec.createdAt === 'number' ? rec.createdAt : 0, words }
 }
 
 /** a が b より後の位置か（updated → 文書の名前の順。問い合わせの並びと同じ。b が無ければ後） */
@@ -322,8 +405,33 @@ export class Mirror {
       kind: 'row',
       row,
       entries: table === 'termPacks' ? packEntriesOf(rec) : null,
+      pack: table === 'termPacks' ? packWordsOf(rec) : null,
       expired: isExpiredDocId(docId, now),
     }
+  }
+
+  /**
+   * 束の届けた言葉を届けた語の表に当てる（トランザクションの中。同じ束を2回当てても同じ形）。人か（subject）は束に無いので、写しのその版の
+   * 言葉から引く（写しに無い言葉は 'term'。人の週の数は7日の内だけを数えるので、30日の写しで足りる）
+   */
+  #applyPack(pack: PackWords | null): void {
+    if (!pack || !pack.words.length) return
+    const subjects = new Map<string, string>()
+    for (const r of this.#store.mirrorRowsWithPrefix('topics', `topics:${pack.editionId}-`)) {
+      try {
+        const l = JSON.parse(r.lite) as Partial<WordLite>
+        if (typeof l.termId === 'string') subjects.set(l.termId, s(l.subject))
+      } catch {
+        // 読めない行は無いのと同じ
+      }
+    }
+    const date = parseEditionId(pack.editionId)!.date
+    this.#dict.applyDelivered(
+      pack.editionId,
+      date,
+      pack.at,
+      pack.words.map((w) => ({ ...w, subject: subjects.get(w.termId) === 'person' ? 'person' : 'term' })),
+    )
   }
 
   /**
@@ -339,6 +447,7 @@ export class Mirror {
     if (had && had.updUs > p.row.updUs) return true
     if (p.entries && !(had && had.hash === p.row.hash)) {
       if (this.#dict.applyInTransaction(p.entries) === null) return false
+      this.#applyPack(p.pack)
     }
     this.#store.putMirror(p.row)
     return true
@@ -460,10 +569,15 @@ export class Mirror {
       JSON.stringify(liteOf(p.table as ClaudeReadTableName, recs.get(`${p.table}:${p.id}`) ?? {})),
     )
     this.#store.transaction(() => {
+      // 言葉（同じ commit の言葉）を先に写しへ入れてから束を当てる（届けた語の人かを写しの言葉から引くため）
+      for (const r of rows) if (r.tbl !== 'termPacks') this.#store.putMirror(r)
       for (const r of rows) {
         const rec = recs.get(r.name)
-        if (r.tbl === 'termPacks' && rec && !this.#store.getMirror(r.name))
+        if (r.tbl !== 'termPacks') continue
+        if (rec && !this.#store.getMirror(r.name)) {
           this.#dict.applyInTransaction(packEntriesOf(rec), false)
+          this.#applyPack(packWordsOf(rec))
+        }
         this.#store.putMirror(r)
       }
     })

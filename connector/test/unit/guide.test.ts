@@ -7,7 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { GENRE_LABELS } from '../../../src/domain/fixedTexts'
-import { RECORD_LIMITS, RECORD_NORMS, SOURCE_BODY_MIN_CHARS } from '../../../src/domain/limits'
+import { RECORD_LIMITS, WORD_NORMS, SOURCE_BODY_MIN_CHARS } from '../../../src/domain/limits'
 import { FAKE_OUTLET_NAMES } from '../../../src/test/fixtures/fakeOutlets'
 import { DEFAULT_SOURCES, jmaSourceOf } from '../../src/fetch/sources'
 import { correctGuide } from '../../src/guide/correct'
@@ -70,15 +70,15 @@ describe('決まりの文の長さと言葉', () => {
 describe('数と data の差し込み', () => {
   it('選ぶ係: 本数・予備・門・ジャンルの最大・1つの出どころの最大・市民メディアの最大・重大印の数・本文の数', () => {
     const t = selectGuide(DEFAULT_SOURCES)
-    expect(t).toContain(`目安${RECORD_NORMS.editionTopics}本と予備${RECORD_NORMS.editionSpares}本を選ぶ`)
-    expect(t).toContain(`使える候補が${RECORD_NORMS.editionGate}本に届かない時は、選ばずに「作れない」とだけ返す`)
-    expect(t).toContain(`1つのジャンルは最大${RECORD_NORMS.genrePerEdition.max}本`)
+    expect(t).toContain(`目安${WORD_NORMS.editionWords}本と予備${WORD_NORMS.editionSpares}本を選ぶ`)
+    expect(t).toContain(`使える候補が${WORD_NORMS.editionGate}本に届かない時は、選ばずに「作れない」とだけ返す`)
+    expect(t).toContain(`1つのジャンルは最大${WORD_NORMS.genrePerEdition.max}本`)
     expect(t).toContain(`1つの出どころからは最大${PER_SOURCE_MAX}本`)
-    expect(PER_SOURCE_MAX).toBe(RECORD_NORMS.editionTopics / 2)
+    expect(PER_SOURCE_MAX).toBe(WORD_NORMS.editionWords / 2)
     const feeds = DEFAULT_SOURCES.filter((s) => s.body.kind === 'feed')
     expect(feeds.length).toBeGreaterThan(0)
     for (const f of feeds) expect(t).toContain(`${f.outlet} は最大${FEED_MAX}本`)
-    expect(t).toContain(`1日0〜${RECORD_NORMS.majorPerDay.max}件ほど`)
+    expect(t).toContain(`1日0〜${WORD_NORMS.majorPerDay.max}件ほど`)
     expect(t).toContain(`topic_read_article で${READ_LIMITS.select.bodies}本まで（maxChars: ${READ_LIMITS.select.maxChars}）`)
     expect(t).toContain('[似た題 c…] の印のある候補は、同じ出来事として1つの話題に束ねるかを先に考える')
     for (const e of GENRE_EXAMPLES) expect(t).toContain(e)
@@ -112,9 +112,9 @@ describe('数と data の差し込み', () => {
   it('書く係: 出どころごとの決まり（notes）・字数・語の数・強調の量・資料の数・下書きの数', () => {
     const t = writeGuide(DEFAULT_SOURCES)
     for (const s of DEFAULT_SOURCES) for (const n of s.notes) expect(t, s.id).toContain(n)
-    expect(t).toContain(`${RECORD_NORMS.summaryNonSpace.min}〜${RECORD_NORMS.summaryNonSpace.max}字（空白を除く）`)
-    expect(t).toContain(`${RECORD_NORMS.headline.min}字台。${RECORD_LIMITS.topic.headline}字まで`)
-    expect(t).toContain(`1本に${RECORD_NORMS.terms.min}〜${RECORD_NORMS.terms.max}語`)
+    expect(t).toContain(`${WORD_NORMS.summaryNonSpace.min}〜${WORD_NORMS.summaryNonSpace.max}字（空白を除く）`)
+    expect(t).toContain(`${WORD_NORMS.headline.min}字台。${RECORD_LIMITS.word.headline}字まで`)
+    expect(t).toContain(`1本に${WORD_NORMS.terms.min}〜${WORD_NORMS.terms.max}語`)
     expect(t).toContain(`1か所は${RECORD_LIMITS.emphasis.phraseMin}〜${RECORD_LIMITS.emphasis.phraseMax}字`)
     expect(t).toContain(`1本の話題に資料${READ_LIMITS.write.materials}本まで`)
     expect(t).toContain(`本文${SOURCE_BODY_MIN_CHARS}字以上の資料だけ`)

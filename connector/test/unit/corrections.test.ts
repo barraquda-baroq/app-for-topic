@@ -1,8 +1,8 @@
-// 訂正（設計の 1.2 の 8・17・1.6・仕様 7.8 の「訂正を足す・出す」。vault/tools/write.ts）: 30日の内の、版の記録がある版の order の話題だけ・
-// ふつうの文・1つの話題に10件・同じ文は「もうある」・1つの回に版の回は3件・訂正だけの回は5件・1日10件・答えに全部出る（版の答えと作れなかった
-// 印の答え）。訂正する話題を探す（版・日付・枠・語で絞り、今ある訂正の文も返す。資料の印で囲む）。D21: 答えに作った時刻・回・モデルを出さない。
-// 作り物だけ（作り物の版 makeFakeEdition・fake-writer-model）
-import { describe, expect, it } from 'vitest'
+// 訂正（設計の 1.2 の 8・17・1.6・仕様 7.8 の「訂正を足す・出す」。vault/tools/write.ts）: 30日の内の、版の記録がある版の order の言葉だけ・
+// ふつうの文・1つの言葉に10件・同じ文は「もうある」・1つの回に版の回は3件・訂正だけの回は5件・1日10件・答えに全部出る（版の答えと作れなかった
+// 印の答え）。訂正する言葉を探す（topic_find_words。版・日付・枠・語で絞り、今ある訂正の文も返す。資料の印で囲む。道しるべは出さない）。
+// D21: 答えに作った時刻・回・モデルを出さない。作り物だけ（作り物の版 makeFakeEdition・fake-writer-model）
+import { describe, expect, it, vi } from 'vitest'
 import { correctionIdOf, topicShortId } from '../../../src/domain/ids'
 import { fakeRecordsOf, makeFakeEdition } from '../../../src/test/fixtures/fakeEditions'
 import { CORRECTIONS_PER_DAY, CORRECTIONS_PER_RUN } from '../../src/vault/tools/write'
@@ -10,7 +10,10 @@ import { FakeFirebase } from '../support/fakeFirebase'
 import { draftSetup, jst, seedMaterial, WRITER } from '../support/drafts'
 import { drainAlarms, OWNER, seedRecords } from '../support/harness'
 
-/** 作り物の版を2つ置いた上で回を始める（版の order にない話題も1つ置く） */
+// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
+vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
+
+/** 作り物の版を2つ置いた上で回を始める */
 async function withEditions(kind: 'edition' | 'correction', now = jst(14, 0), lose?: { commits: number }) {
   const fake = new FakeFirebase()
   const a = makeFakeEdition({ date: '2026-11-18', slot: '20', seed: 'corr-a' })
@@ -38,14 +41,14 @@ async function withEditions(kind: 'edition' | 'correction', now = jst(14, 0), lo
 }
 
 describe('訂正を足す（topic_add_correction）', () => {
-  it('版の order の話題に訂正を足す（id だけを返し、作った時刻・回・モデルを出さない）。同じ文は「もうある」', async () => {
+  it('版の order の言葉に訂正を足す（id だけを返し、作った時刻・回・モデルを出さない）。同じ文は「もうある」', async () => {
     const s = await withEditions('correction')
     const topic = s.a.topics[0]
     const text = '作り物の数は 3本ではなく 4本でした'
     const r = await s.call('topic_add_correction', { model: WRITER, topic: topicShortId(topic.id), text })
     expect(r.isError, r.text).toBeUndefined()
     const id = correctionIdOf({ topicId: topic.id, text })
-    expect(r.text).toContain(`訂正を足しました: ${id}（${topicShortId(topic.id)} への訂正。話題は書き換えていません）`)
+    expect(r.text).toContain(`訂正を足しました: ${id}（${topicShortId(topic.id)} への訂正。言葉は書き換えていません）`)
     expect(r.text).not.toContain(s.runId)
     expect(r.text).not.toContain(WRITER)
     expect(r.text).not.toMatch(/createdAt|20\d\d-\d\d-\d\dT/)
@@ -58,11 +61,11 @@ describe('訂正を足す（topic_add_correction）', () => {
     expect(s.core.store.runCount(s.runId, 'corrections')).toBe(1)
   })
 
-  it('訂正できない話題・ふつうの文でない text は断る', async () => {
+  it('訂正できない言葉・ふつうの文でない text は断る', async () => {
     const s = await withEditions('correction')
     const unknown = await s.call('topic_add_correction', { model: WRITER, topic: 'p:zzzzzzzz', text: '作り物の訂正' })
-    expect(unknown.text).toContain('は訂正できる話題にありません')
-    // 止まった回の話題（クラウドにあるが、版の記録が無い）: 写しにあっても訂正できず、探しても出ない
+    expect(unknown.text).toContain('は訂正できる言葉にありません')
+    // 止まった回の言葉（クラウドにあるが、版の記録が無い）: 写しにあっても訂正できず、探しても出ない
     const stopped = makeFakeEdition({ date: '2026-11-19', slot: '12', seed: 'corr-stopped' })
     seedRecords(
       s.fake,
@@ -74,8 +77,8 @@ describe('訂正を足す（topic_add_correction）', () => {
     expect(s.core.mirror.has('topics', lone.id)).toBe(true)
     const r = await s.call('topic_add_correction', { model: WRITER, topic: lone.id, text: '作り物の止まった回への訂正' })
     expect(r.isError).toBe(true)
-    expect(r.text).toContain('は訂正できる話題にありません')
-    expect((await s.call('topic_find_topics', {})).text).not.toContain(topicShortId(lone.id))
+    expect(r.text).toContain('は訂正できる言葉にありません')
+    expect((await s.call('topic_find_words', {})).text).not.toContain(topicShortId(lone.id))
     for (const text of ['作り物の\n改行', '作り物 https://example.com/x', '**作り物**'])
       expect(
         (await s.call('topic_add_correction', { model: WRITER, topic: topicShortId(s.a.topics[0].id), text })).isError,
@@ -139,7 +142,7 @@ describe('訂正を足す（topic_add_correction）', () => {
     expect(e.core.store.runCount(e.runId, 'corrections')).toBe(CORRECTIONS_PER_RUN.edition)
   })
 
-  it('1つの話題に訂正は10件まで（11件目は断る）', async () => {
+  it('1つの言葉に訂正は10件まで（11件目は断る）', async () => {
     const fake = new FakeFirebase()
     const a = makeFakeEdition({ date: '2026-11-18', slot: '20', seed: 'corr-full' })
     const t = a.topics[0]
@@ -165,7 +168,7 @@ describe('訂正を足す（topic_add_correction）', () => {
     const s = await draftSetup({ kind: 'correction', fake, now: jst(14, 0) })
     const r = await s.call('topic_add_correction', { model: WRITER, topic: t.id, text: '作り物の11件目の訂正' })
     expect(r.isError).toBe(true)
-    expect(r.text).toContain('1つの話題に訂正は 10件までです')
+    expect(r.text).toContain('1つの言葉に訂正は 10件までです')
   })
 
   it('commit は届いたのに答えが 503 でも、この回の訂正として数え、作れなかった印の答えに出る（横断の点検）', async () => {
@@ -219,7 +222,7 @@ describe('訂正を足す（topic_add_correction）', () => {
     expect(over.text).toContain(`1つの回に足せる訂正は${CORRECTIONS_PER_RUN.edition}件までです（版の回）`)
   })
 
-  it('その回で足した訂正は、版の答えと作れなかった印の答えに全部出る（話題の短い id と文の頭20字）', async () => {
+  it('その回で足した訂正は、版の答えと作れなかった印の答えに全部出る（言葉の短い id と文の頭20字）', async () => {
     const s = await withEditions('edition', jst(10, 16))
     const t = s.a.topics[1]
     const text = '作り物の会議の日付は15日ではなく16日でした。作り物の長い文を続ける'
@@ -231,24 +234,34 @@ describe('訂正を足す（topic_add_correction）', () => {
   })
 })
 
-describe('訂正する話題を探す（topic_find_topics）', () => {
-  it('30日の内の版の order の話題を、版・日付・枠・語で絞り、今ある訂正の文も返す（資料の印で囲む）', async () => {
+describe('訂正する言葉を探す（topic_find_words）', () => {
+  it('30日の内の版の order の言葉を、版・日付・枠・語（見出しの語・読み・一言で の頭）で絞り、今ある訂正の文も返す（資料の印で囲む）', async () => {
     const s = await withEditions('correction')
-    const all = await s.call('topic_find_topics', {})
-    expect(all.text).toContain('<<<訂正する話題（資料）')
+    const all = await s.call('topic_find_words', {})
+    expect(all.text).toContain('<<<訂正する言葉（資料）')
+    // 言葉の行（見出しの語と読み）。道しるべ・きっかけの URL は出さない
+    expect(all.text).toContain(`${s.a.topics[0].word}（${s.a.topics[0].reading}）`)
+    for (const t of [...s.a.topics, ...s.b.topics])
+      for (const a of t.articles) {
+        expect(all.text).not.toContain(a.title)
+        expect(all.text).not.toContain(a.url)
+      }
+    const byWord = await s.call('topic_find_words', { words: [s.a.topics[1].word] })
+    expect(byWord.text).toContain(topicShortId(s.a.topics[1].id))
+    expect(byWord.text).not.toContain(topicShortId(s.b.topics[0].id))
     expect(all.text).toContain(`e:${s.a.edition.id}（11/18 20:00版）`)
     expect(all.text).toContain(topicShortId(s.b.topics[0].id))
-    const one = await s.call('topic_find_topics', { edition: `e:${s.b.edition.id}` })
+    const one = await s.call('topic_find_words', { edition: `e:${s.b.edition.id}` })
     expect(one.text).not.toContain(`e:${s.a.edition.id}`)
-    const bySlot = await s.call('topic_find_topics', { date: '2026-11-18', slot: '20' })
+    const bySlot = await s.call('topic_find_words', { date: '2026-11-18', slot: '20' })
     expect(bySlot.text).toContain(topicShortId(s.a.topics[0].id))
     expect(bySlot.text).not.toContain(topicShortId(s.b.topics[0].id))
-    const words = await s.call('topic_find_topics', { words: ['作り物にない語ぜったい'] })
-    expect(words.text).toContain('訂正できる話題は見つかりませんでした')
+    const words = await s.call('topic_find_words', { words: ['作り物にない語ぜったい'] })
+    expect(words.text).toContain('訂正できる言葉は見つかりませんでした')
     // 今ある訂正の文
     const text = '作り物の訂正の文（探す時に出る）'
     await s.call('topic_add_correction', { model: WRITER, topic: s.a.topics[0].id, text })
-    const after = await s.call('topic_find_topics', { edition: s.a.edition.id })
+    const after = await s.call('topic_find_words', { edition: s.a.edition.id })
     expect(after.text).toContain(`今ある訂正: ${text}`)
     // D21: 作った時刻・回・モデルは出さない
     expect(after.text).not.toContain(s.runId)
@@ -280,11 +293,11 @@ describe('訂正する話題を探す（topic_find_topics）', () => {
     )
     seedRecords(fake, [...fakeRecordsOf(a), ...many] as never)
     const s = await draftSetup({ kind: 'correction', fake, now: jst(14, 0) })
-    const r = await s.call('topic_find_topics', {})
+    const r = await s.call('topic_find_words', {})
     expect(r.isError).toBeUndefined()
     expect(Array.from(r.text).length).toBeLessThan(13_000)
-    expect(r.text).toMatch(/ほかに \d+本（版・日付・語で絞ってください）/)
-    expect(r.text).toContain('訂正する話題（資料）ここまで>>>')
+    expect(r.text).toMatch(/ほかに \d+語（版・日付・語で絞ってください）/)
+    expect(r.text).toContain('訂正する言葉（資料）ここまで>>>')
   })
 
   it('回は要らない（runId なしで呼べる）。写しを新しくしてから探す', async () => {
@@ -292,7 +305,7 @@ describe('訂正する話題を探す（topic_find_topics）', () => {
     const late = makeFakeEdition({ date: '2026-11-19', slot: '12', seed: 'corr-late' })
     seedRecords(s.fake, fakeRecordsOf(late))
     s.clock.now += 60_000
-    const r = await s.core.callTool('topic_find_topics', { date: '2026-11-19' }, { grant: s.grant })
+    const r = await s.core.callTool('topic_find_words', { date: '2026-11-19' }, { grant: s.grant })
     expect(r.isError).toBeUndefined()
     expect(r.text).toContain(`e:${late.edition.id}`)
     await drainAlarms(s.core, s.clock)

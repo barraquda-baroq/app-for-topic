@@ -577,7 +577,7 @@ describe('/mcp の Origin と本文の大きさ', () => {
     const before = fake.calls.length
     // 日本語は1字3バイト: 340,000字で 1,020,000 バイトを超える（字数では上限より少ない）
     const big = await mcp(t.access_token, 'tools/call', {
-      name: 'topic_add_topics',
+      name: 'topic_add_words',
       arguments: { items: ['字'.repeat(340_000)] },
     })
     expect(big.status).toBe(413)
