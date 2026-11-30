@@ -213,6 +213,14 @@ function hitCheck(root: Element, { steps, tap, apart }: HitArgs): HitResult {
   const owner = (x: number, y: number): Element | null => document.elementFromPoint(x, y)?.closest('a, button') ?? null
   const nameOf = (el: Element | null): string => (el ? `「${(el.textContent ?? '').trim().slice(0, 16)}」` : '（無し）')
   const at = (x: number, y: number): string => `(${Math.round(x)},${Math.round(y)})`
+  /** 落ちた時に何が上にあったかを書く（CI だけで落ちた時に、ログから元を辿れるように） */
+  const boxOf = (r: DOMRect): string => `${r.left.toFixed(1)},${r.top.toFixed(1)} ${r.width.toFixed(1)}×${r.height.toFixed(1)}`
+  const topAt = (x: number, y: number): string => {
+    const e = document.elementFromPoint(x, y)
+    if (!e) return '無し（画面の外）'
+    const cls = typeof e.className === 'string' && e.className ? `.${e.className.trim().split(/\s+/).join('.')}` : ''
+    return `${e.tagName.toLowerCase()}${cls}「${(e.textContent ?? '').trim().slice(0, 12)}」 ${boxOf(e.getBoundingClientRect())}`
+  }
   /** 行の中の字（テキストのノード）の矩形 */
   const textRects = (el: Element): DOMRect[] => {
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
@@ -282,16 +290,19 @@ function hitCheck(root: Element, { steps, tap, apart }: HitArgs): HitResult {
         if (r.width < 3 || r.height < 3) continue
         const cx = (r.left + r.right) / 2
         const cy = (r.top + r.bottom) / 2
-        for (const [x, y] of [
-          [cx, r.top + 1],
-          [cx, r.bottom - 1],
-          [r.left + 1, cy],
-          [r.right - 1, cy],
-          [cx, cy],
-        ]) {
+        for (const [x, y, where] of [
+          [cx, r.top + 1, '上の縁'],
+          [cx, r.bottom - 1, '下の縁'],
+          [r.left + 1, cy, '左の縁'],
+          [r.right - 1, cy, '右の縁'],
+          [cx, cy, '真ん中'],
+        ] as const) {
           const o = owner(x, y)
           if (o !== el)
-            out.problems.push(`-${d}px ${el.tagName.toLowerCase()}${nameOf(el)} の ${at(x, y)} が ${nameOf(o)} に当たる`)
+            out.problems.push(
+              `-${d}px ${el.tagName.toLowerCase()}${nameOf(el)} の${where} ${at(x, y)} が ${nameOf(o)} に当たる` +
+                `（箱 ${boxOf(r)}・その点の一番上 ${topAt(x, y)}）`,
+            )
         }
       }
     }
