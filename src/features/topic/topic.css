@@ -409,6 +409,20 @@
   color: inherit;
 }
 
+/* 外へのリンクの字の終わりの1字（書記素。終わりが「」」「）」などなら、その前の1字から）とアイコン（↗）は、折り返さない1つのまとまり
+   （アイコンだけが次の行に落ちないように。src/features/topic/OriginLinks.tsx の OutLink。W3e） */
+.out-link-tail {
+  white-space: nowrap;
+}
+
+/* 出典の表示の文の、英数字・記号（URL の終わりなど）とその後ろの閉じ括弧・句読点（「）」だけが次の行の頭に来ないように。
+   OriginLinks.tsx の CreditText。W3e）。まとまりの中だけ overflow-wrap: anywhere の折り返し（折る所の無い字の並びをどこでも折る）を止める
+   （閉じ括弧・句読点の前は、ふつうの折り返しの決まり（禁則）でも折らないので、まとまりの中では折れない）。white-space: nowrap にしないのは、
+   行の終わりの閉じ括弧を半分の幅に詰めて入れる働き（Chrome の text-spacing-trim）が止まり、入っていた行から「/）」が次の行へ送られるため */
+.keep-together {
+  overflow-wrap: normal;
+}
+
 /* 指で操作する端末と S・M では、出どころのリンクの押せる所を 34px 以上にする（docs/SPEC.md の 14.5・設計: 段階2の 3.4）。字とアイコンは
    中の span（.out-link-label）にまとめてあるので、アイコンは字の後に並ぶまま */
 @media (max-width: 899px), (pointer: coarse) {
@@ -416,6 +430,39 @@
     display: inline-flex;
     align-items: center;
     min-height: var(--tap);
+  }
+
+  /* 記事への道しるべの行（W3e）: リンクは字と同じに流す（inline）。題が折れても、ホスト名はリンクの終わりのすぐ後ろ（入らなければ次の行の
+     頭）に並ぶ（inline-flex のリンクは、折れると幅いっぱいの四角になり、ホスト名がその下の行に分かれていた）。
+     - 行の箱（.origin-article-linked）は 34px 以上。字の行の上下には、1行の時と同じ余白（(34px − 1行の高さ) ÷ 2。14px の字で 5.8px）を
+       いつも取る（border-box なので、1行なら高さ 34px・字は真ん中で inline-flex の時と同じ。折れた記事は行の送りより広い間で次の記事と
+       分かれる。前はホスト名だけの行が記事の切れ目になっていた）
+     - リンクの押せる所は、行の箱いっぱい（リンクの ::after を行の箱に重ねる）。リンク（inline）に上下の余白を付けると、行ごとの箱が
+       行の箱の外へはみ出して後ろの記事のリンクの下に入り、押せる所が隣と重なっていた。行の箱どうしは一覧の gap（2px）で離れるので重ならない。
+       ホスト名も行の箱の中なので、押すとその記事が開く。::after は字の無い箱で、見える字・textContent・読み上げの名前は変えない */
+  .origin-article-linked {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: var(--tap);
+    /* 1lh の分からない古いブラウザー向けの値（道しるべの一覧はどちらも行の高さ 1.6） */
+    padding-block: calc((var(--tap) - 1.6em) / 2);
+    padding-block: max(0px, (var(--tap) - 1lh) / 2);
+  }
+
+  .origin-article-line {
+    min-width: 0;
+  }
+
+  .origin-article-linked .out-link {
+    display: inline;
+    min-height: 0;
+  }
+
+  .origin-article-linked .out-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
   }
 }
 

@@ -18,7 +18,8 @@
 //      前の言葉。「〇〇（11/20）」を古い版から。押すとその言葉の詳細へ）
 //  10. 出どころ: (1) 拾ったきっかけ（決まった文＋リンク）→ (2) 記事への道しるべ（社名「題」＋ホスト名。無い時は出さない）＋注 →
 //      (3) 探す（Yahoo!ニュースで探す・Google ニュースで探す）＋注 → (4) 説明の裏付け（資料で確かめた所／AI の知識で書いた所の1行 →
-//      番号つきの出典。資料が無い時は「資料で確かめた所はありません。」）
+//      番号つきの出典。資料が無い時は「資料で確かめた所はありません。」）。出典の表示の文は、英数字・記号の後ろの閉じ括弧・
+//      句読点がその前の1字と1つのまとまりの CreditText で出す（URL の後ろの「）」だけが次の行の頭に来ないように。字は creditText のまま。W3e）
 //  11. 下の細い字: 照合（主張 n件・直した n件）・書いた AI
 // href にする URL は必ず決まりを通す（拾ったきっかけは triggerLinkUrl、道しるべは guideLinkUrl、出典は写しの link、探すリンクは
 // searchLinks が語から作る）。外れた物はリンクにせず、文だけ出す。リンクは新しい窓・rel="noopener noreferrer"。アイコン（ファビコン）・
@@ -75,7 +76,7 @@ import { INTEREST_VALUES } from '../../domain/types'
 import type { NetDestination, NetTerm } from '../../domain/wordNet'
 import { testIds } from '../top/testIds'
 import { LinkedText, type MarkDest } from './LinkedText'
-import { ArticleLink, OutLink } from './OriginLinks'
+import { ArticleLink, CreditText, OutLink } from './OriginLinks'
 import { KnownControl, TermNote, type NoteTerm } from './TermNote'
 import type { KnownPress, PressedTerm } from './useKnownPresses'
 import {
@@ -663,7 +664,7 @@ export function WordDetail({
                         <span className="word-source-meta">{sourceDateText(s)}</span>
                         {credit ? (
                           <span className="word-credit" data-testid={testIds.wordCredit}>
-                            {credit}
+                            <CreditText text={credit} />
                           </span>
                         ) : null}
                         {/* リンクにしない社・一覧に無い社の URL は文で（形のそろった https: だけ。改行・制御文字・書式文字などの入った URL
