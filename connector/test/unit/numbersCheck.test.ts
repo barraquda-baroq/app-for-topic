@@ -2,13 +2,11 @@
 // 西暦の日付をそろえる。1段目は出典つきの文（いま世界では の checked の文）だけを、その文の refs の控えで照らす（ほかの欄・ほかの控えは
 // 見ない）。2段目は AI の知識で書いた欄（by が ai・mixed の どういうもの？・なぜ大事？、いま世界では の ai の文、AI の見方）の数字・日付の
 // 一覧。3段目（写しの疑い）は入口だけ（辞典の控えが無い間は何もしない）。直しはしない。作り物の文だけ
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { WordDraftInput } from '../../../src/domain/input'
 import { aiFields, aiNumbers, copySuspects, haystackKeys, missingNumbers, numberTokens } from '../../src/vault/numbersCheck'
 import { draftInput, fill } from '../support/drafts'
 
-// support/drafts が読む Vault の部品のうち、決まりの文（guide/select.ts）は W4c まで読み込みで落ちるので差し替える
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 const keysOf = (text: string) => numberTokens(text).map((t) => t.need)
 
 describe('数字と日付をそろえる', () => {

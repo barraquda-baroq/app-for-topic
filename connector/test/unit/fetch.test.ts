@@ -4,7 +4,7 @@
 // （X-Robots-Tag・meta noai）・403・会見の道は試しの回だけ・許しの社の本数と期限・Global Voices の記事は RSS から・本文が200字未満。
 // 言葉の版（W4b）: 信号（急上昇の語）は本文の無い候補で、読まずに断る。候補の一覧の3つの段（signals・notices・deepen）・信号の行に記事の題・
 // 件数・作り物の道しるべを出さない・知ってる語は黙って落とす・前に届けた語に「届けた: M/D」
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { termIdOf } from '../../../src/domain/ids'
 import { CANDIDATE_SECTIONS } from '../../src/mcp/schemas'
 import { FAKE_OUTLETS } from '../../../src/test/fixtures/fakeOutlets'
@@ -16,9 +16,6 @@ import { FakeFirebase } from '../support/fakeFirebase'
 import { fakeFetchWork, FakeNews, FAKE_SOURCES, seedFakeNews } from '../support/fakeNews'
 import { drainAlarms, pairedCore } from '../support/harness'
 import { GUIDE_SENTINEL, seedSignal } from '../support/words'
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 const jst = (h: number, m: number, d = 19) => Date.UTC(2026, 10, d, h - 9, m)
 const H = 'https://example.com'

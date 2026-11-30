@@ -156,6 +156,22 @@ export const FAKE_SOURCES: readonly SourceConfig[] = [
     terms: { status: 'ok', accepted: '2026-11-01' },
     termsPages: terms('/fake-voices/terms.html'),
   },
+  {
+    // 作り物の急上昇の一覧（▽▽トレンド。Google トレンドに当たる。作り直しの設計の 5.1・5.3）。信号にだけ使い、本文は取らない（hosts.body が
+    // 空なので、checkBodyUrl がどの URL も断る）。急上昇の一覧の取り方の行（一覧の形・記事への道しるべの読み）は W5a で sources.ts の
+    // ListConfig と一緒に足す。それまでは一覧を持たず、信号の候補はテストが表に直に入れる（test/e2e/fakeSignals.ts の putFakeSignal）
+    id: 'fake-trends',
+    outlet: FAKE_CREDIT_OUTLETS.trends,
+    hosts: { list: ['example.com'], body: [] },
+    lists: [],
+    allowPaths: [],
+    denyPaths: [],
+    body: { kind: 'anchor' },
+    hints: { region: 'jp', genres: [] },
+    notes: [],
+    terms: { status: 'ok', accepted: '2026-11-01' },
+    termsPages: terms('/fake-trends/terms.html'),
+  },
 ]
 
 /** 作り物の今は取らない所 */
@@ -362,5 +378,7 @@ export function seedFakeNews(news: FakeNews): FakeNews {
     ]),
   )
   news.html(`${H}/fake-voices/terms.html`, FAKE_TERMS_HTML)
+  // ▽▽トレンドの規約のページ（急上昇の一覧そのものは W5a で足す）
+  news.html(`${H}/fake-trends/terms.html`, FAKE_TERMS_HTML)
   return news
 }

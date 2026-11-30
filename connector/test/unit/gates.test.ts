@@ -2,15 +2,11 @@
 // 門は WORD_NORMS.editionGate（〔問G〕の A で 3。作り直しの設計の 4.5）を、コネクタの門・下書きの一覧・決まりの文が同じ値で読む。締め切りは
 // 回の覚え書きの値だけが正で、答えの頭の残りの分・道具の断る時刻・topic_begin_run の答えが同じ時刻を指す（決まりの文は時刻を書かない）。
 // 言葉・版・作れなかった印は照合の打ち切りの後も回の期限まで足せる。作り物だけ
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { WORD_NORMS } from '../../../src/domain/limits'
 import { verifiedCount } from '../../src/vault/drafts'
 import { guideText } from '../../src/vault/tools/drafts'
 import { CHECKER, draftInput, draftSetup, jst, placeVerified, seedMaterial, WRITER } from '../support/drafts'
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す。
-// 決まりの文の中身を見る2つの it は、W4c が決まりの文を書き直すまで落ちる）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 describe('締め切り（定期実行の 10:16 の回は 11:46・12:46）', () => {
   it('答えの頭の残りの分・置く道具の知らせ・照合の打ち切りが、回の覚え書きの同じ時刻を指す', async () => {
@@ -82,18 +78,23 @@ describe('数の門（WORD_NORMS.editionGate）', () => {
     for (let i = 1; i <= WORD_NORMS.editionGate; i++) seedMaterial(s.core, s.runId, i)
     for (let i = 1; i < WORD_NORMS.editionGate; i++) await placeVerified(s.call, s.clock, draftInput(i))
     expect(verifiedCount(s.core.store, s.runId)).toEqual({ verified: 2, left: 1 })
-    expect((await s.call('topic_list_drafts')).text).toContain('照合済み 2本（数の門の3本まであと 1本）')
+    expect((await s.call('topic_list_drafts')).text).toContain('照合済み 2語（数の門の3語まであと 1語）')
     const r = await s.call('topic_save_draft', { model: WRITER, word: draftInput(3) })
     await s.call('topic_get_draft', { draft: 'd:03' })
     s.clock.now += 3 * 60_000
     const last = await s.call('topic_check_draft', { draft: 'd:03', model: CHECKER, claims: 1, patches: [] })
     expect(r.isError).toBeUndefined()
-    expect(last.text).toContain('照合済み 3本（数の門の3本まで届きました）')
+    expect(last.text).toContain('照合済み 3語（数の門の3語まで届きました）')
     expect(last.text).toContain('まとめ役は topic_add_words で足せます')
   })
 
-  it('選ぶ係の決まりの文が門の数を読む（W4c が決まりの文を書き直すまで落ちる）', () => {
-    expect(guideText('select')).toContain(`${WORD_NORMS.editionGate}`)
+  it('選ぶ係・照合の係の決まりの文が、門の数を使う文全体で門の数を読む', () => {
+    expect(guideText('select')).toContain(
+      `- 選べる語が${WORD_NORMS.editionGate}語に届かない時は、選ばずに「作れない」とだけ返す。`,
+    )
+    expect(guideText('verify')).toContain(
+      `- 照合済みが${WORD_NORMS.editionGate}語そろうと、まとめ役が言葉を足せる。答えの頭の「照合の打ち切りまで m分」を過ぎると当てられない。`,
+    )
   })
 
   it('照合で外した下書き・照合待ちの下書きは門に数えない', async () => {
@@ -107,6 +108,6 @@ describe('数の門（WORD_NORMS.editionGate）', () => {
     expect(verifiedCount(s.core.store, s.runId)).toEqual({ verified: 2, left: 1 })
     const r = await s.call('topic_add_words', { items: [{ draft: 'd:01', rank: 1 }] })
     expect(r.isError).toBe(true)
-    expect(r.text).toContain('照合済みの下書きが3本そろうまで')
+    expect(r.text).toContain('照合済みの下書きが3語そろうまで')
   })
 })

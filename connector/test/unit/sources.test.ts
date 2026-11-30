@@ -3,7 +3,7 @@
 // Global Voices は /feed/ だけ・厚労省と国交省の denyPaths・html の本文はどれも dropBlocks を持つ・termsPages の並び・
 // permitted の出どころの permit がそろう・notes の字数と資料の印
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_OUTLET_LIST, DEFAULT_OUTLETS, outletEntryOf, outletsOfHost } from '../../../src/domain/outlets'
+import { DEFAULT_OUTLET_LIST, DEFAULT_OUTLETS, outletEntryOf, outletRoleOf, outletsOfHost } from '../../../src/domain/outlets'
 import { AI_AGENTS, ANTHROPIC_AGENTS, CONNECTOR_AGENT, OTHER_AGENTS, USER_AGENT, agentKey } from '../../src/fetch/aiAgents'
 import {
   DEFAULT_SOURCES,
@@ -18,6 +18,14 @@ import { hasMark } from '../../src/vault/tools/common'
 import { FAKE_SOURCES } from '../support/fakeNews'
 
 const byId = (id: string) => DEFAULT_SOURCES.find((s) => s.id === id)!
+
+/**
+ * outlets.ts の社のうち、取り方の行（sources.ts）をまだ持たない社（名前で並べる）。急上昇の社（Google トレンド）は W5a、辞典の社
+ * （Wikipedia 日本語版・Wikidata）は W5d で sources.ts に取り方の行を足す。行を足したら、その社をここから消す（作り直しの設計の 9.2。
+ * W4a・W4b の点検の決め）。行を足したのに消し忘れると、下の確かめが落ちる
+ */
+const NO_SOURCE_YET = ['Google トレンド', 'Wikipedia 日本語版', 'Wikidata'] as const
+const hasSource = (name: string) => DEFAULT_SOURCES.some((s) => s.outlet === name)
 
 /** data の確かめ（本物の data と作り物の data で同じ物を見る） */
 function problemsOf(sources: readonly SourceConfig[]): string[] {
@@ -73,9 +81,19 @@ function problemsOf(sources: readonly SourceConfig[]): string[] {
 }
 
 describe('出どころの data（本物）', () => {
-  it('8つ（府省・庁の7つと Global Voices）。どれも決まりに合う', () => {
+  it('8つ（府省・庁の7つと Global Voices）。どれも決まりに合う。outlets.ts の社の数は、この8つと取り方の行をまだ持たない社の数の和', () => {
     expect(DEFAULT_SOURCES.map((s) => s.id)).toEqual(['kantei', 'cao', 'digital', 'mhlw', 'fdma', 'jma', 'mlit', 'gv'])
     expect(problemsOf(DEFAULT_SOURCES)).toEqual([])
+    expect(DEFAULT_OUTLET_LIST.outlets).toHaveLength(DEFAULT_SOURCES.length + NO_SOURCE_YET.length)
+    // outlets.ts の並びは、取り方の行のある社が sources.ts と同じ順で先、まだ持たない社が後
+    expect(DEFAULT_OUTLET_LIST.outlets.map((o) => o.name)).toEqual([...DEFAULT_SOURCES.map((s) => s.outlet), ...NO_SOURCE_YET])
+  })
+
+  it('取り方の行をまだ持たない社は、急上昇と辞典の3つだけ（W5a・W5d で行を足したら一覧から消す）', () => {
+    expect(DEFAULT_OUTLET_LIST.outlets.filter((o) => !hasSource(o.name)).map((o) => o.name)).toEqual([...NO_SOURCE_YET])
+    expect(NO_SOURCE_YET.map((n) => outletEntryOf(n)?.name)).toEqual([...NO_SOURCE_YET])
+    // 急上昇の社は信号にだけ使う（裏付けにしない）。辞典の社は裏付けにできる
+    expect(NO_SOURCE_YET.map((n) => outletRoleOf(n))).toEqual(['signal', 'backing', 'backing'])
   })
 
   it('どの出どころも outlets.ts に同じ名前とホストと credit がある。outlets.ts の社のうち sources.ts に無い物が無い', () => {
@@ -87,11 +105,9 @@ describe('出どころの data（本物）', () => {
       for (const h of [...s.hosts.list, ...s.hosts.body])
         expect(outletsOfHost(h, DEFAULT_OUTLETS), `${s.id} ${h}`).toContain(s.outlet)
     }
+    // 取り方の行をまだ持たない社（NO_SOURCE_YET）は除く。行を足したのに一覧から消し忘れた時も落とす
     for (const o of DEFAULT_OUTLET_LIST.outlets)
-      expect(
-        DEFAULT_SOURCES.some((s) => s.outlet === o.name),
-        o.name,
-      ).toBe(true)
+      expect(hasSource(o.name), o.name).toBe(!(NO_SOURCE_YET as readonly string[]).includes(o.name))
   })
 
   it('名前とホスト（outlets.ts に合わせる）', () => {

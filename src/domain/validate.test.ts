@@ -545,6 +545,15 @@ describe('言葉（checkWord）', () => {
     expect(paths(wordCheck((w) => (w.prevDate = '2026-10-30')))).toEqual([])
     expect(paths(wordCheck((w) => (w.prevDate = '2026-10-31')))).toEqual(['prevDate'])
     expect(codes(wordCheck((w) => (w.prevDate = '2026-11-28')))).toEqual(['rule'])
+    // 別の日で30日の内（前の日・9日前）の断りの文は、30日の決まりを言い、欄の名前 prevDate を入れる（コネクタはこの名前で見分けて、
+    // 書く係には欄の名前を引かない決まった文 PREV_DATE_TEXT を返す）
+    for (const d of ['2026-11-28', '2026-11-20'])
+      expect(
+        wordCheck((w) => (w.prevDate = d)).errors.map((e) => e.message),
+        d,
+      ).toEqual([
+        'いま話題の言葉を書き直せるのは、前に届けた日（prevDate）から30日あけた時だけです（30日の内は版の「また話題に」の行にしてください）',
+      ])
     expect(paths(wordCheck((w) => notice(w, {}), opts))).toEqual([])
     expect(
       paths(
@@ -565,9 +574,23 @@ describe('言葉（checkWord）', () => {
     expect(paths(wordCheck(staple('2025-11-29')))).toEqual(['prevDate'])
   })
 
-  it('前に届けた日は版の日付より前。AI の知識の時点は YYYY-MM', () => {
+  it('前に届けた日は版の日付か、それより前（同じ日の前の版で届けた語は、30日の決まり・定番の決まりの文で断る）。AI の知識の時点は YYYY-MM', () => {
+    const messages = (r: CheckResult) => r.errors.map((e) => e.message)
     expect(paths(wordCheck((w) => (w.prevDate = '2026-10-20')))).toEqual([])
-    expect(paths(wordCheck((w) => (w.prevDate = '2026-11-29')))).toEqual(['prevDate'])
+    // 版は 2026-11-29。同じ日の 12:00版で届けた語を 20:00版で書き直す形
+    const sameDay = wordCheck((w) => (w.prevDate = '2026-11-29'))
+    expect(paths(sameDay)).toEqual(['prevDate'])
+    expect(messages(sameDay)).toEqual([expect.stringContaining('30日あけた時だけ')])
+    const sameDayStaple = wordCheck((w) => {
+      w.kind = 'staple'
+      w.trigger = { kind: 'staple', via: 'field', from: null }
+      w.prevDate = '2026-11-29'
+    })
+    expect(messages(sameDayStaple)).toEqual([expect.stringContaining('定番の言葉は、前に見出しにした語を繰り返しません')])
+    // 版の日付より後の日だけが、日付の誤り
+    const later = wordCheck((w) => (w.prevDate = '2026-11-30'))
+    expect(paths(later)).toEqual(['prevDate'])
+    expect(messages(later)).toEqual(['prevDate は版の日付か、それより前の日にしてください'])
     expect(paths(wordCheck((w) => (w.prevDate = '2026-12-01')))).toEqual(['prevDate'])
     expect(paths(wordCheck((w) => (w.prevDate = '2026/10/20')))).toEqual(['prevDate'])
     expect(paths(wordCheck((w) => (w.aiAsOf = '2026-05-01')))).toEqual(['aiAsOf'])

@@ -13,6 +13,7 @@ import { vaultConfig, workerConfig } from '../../src/config'
 import { ANTHROPIC_AGENTS, USER_AGENT } from '../../src/fetch/aiAgents'
 import { DEFAULT_SOURCES, PENDING_HOSTS } from '../../src/fetch/sources'
 import { TOOL_DEFS } from '../../src/mcp/tools'
+import { DRAFTS_PER_RUN } from '../../src/vault/drafts'
 import { RATE_LIMITS } from '../../src/vault/ratelimit'
 // prettier-ignore
 // @ts-expect-error スクリプトは JavaScript（型の宣言なし）
@@ -21,7 +22,9 @@ import { MISSING_CONNECTOR_DEPS, OAUTH_KV_TITLE, WORKER_NAME, answerIsYes, appBu
 import { checkConnector, parseCheckArgs } from '../../scripts/check.mjs'
 // prettier-ignore
 // @ts-expect-error スクリプトは JavaScript（型の宣言なし）
-import { bundleCheck, bundleProblems, fakeOutletNames, forbiddenTexts, textProblems, unescapeBundle } from '../../scripts/bundle-check.mjs'
+import { bundleCheck, bundleProblems, fakeOutletNames, forbiddenTexts, textProblems, unescapeBundle, WORD_TEST_TEXTS } from '../../scripts/bundle-check.mjs'
+import { GUIDE_SENTINEL, sentinelArticles, trendsPageUrl } from '../e2e/fakeSignals'
+import { TERM_SENTINEL } from '../support/allTools'
 
 const connectorDir = path.resolve(import.meta.dirname, '../..')
 const repoDir = path.resolve(connectorDir, '..')
@@ -172,6 +175,8 @@ describe('docs/CONNECTOR.md（手順書）', () => {
     const intro = doc.slice(0, doc.indexOf('## 仕組み'))
     expect(intro).toContain(`Claude ができること: ${CONSENT_CAN.join('／')}`)
     expect(intro).toContain(`Claude ができないこと: ${CONSENT_CANNOT.join('／')}`)
+    // 資料の出どころの1行は、頭の段にも同じ文で書く（同意の画面・サーバーの説明の1行目と同じ。§ の案内は文の後ろ）
+    expect(intro).toContain(`- ${CONSENT_SOURCES}`)
     // 同意の画面にだけあった1行（設計に無い）を、手順書の 1-A の許可の手順にも同じ文で書く
     const handSteps = doc.slice(doc.indexOf('### 1-A.'), doc.indexOf('### 1-B.'))
     expect(handSteps).toContain(`「${CONSENT_SOURCES}」`)
@@ -202,8 +207,10 @@ describe('docs/CONNECTOR.md（手順書）', () => {
   })
 
   it('接続の数と接続の要求の上限・数の門は、コードと同じ数を書く', () => {
-    expect(doc).toContain(`照合済みの下書きが${WORD_NORMS.editionGate}本そろうまで話題を足せません`)
-    expect(doc).toContain(`照合済みが${WORD_NORMS.editionGate}本そろってから`)
+    expect(doc).toContain(`照合済みの下書きが${WORD_NORMS.editionGate}語そろうまで言葉を足せません`)
+    expect(doc).toContain(`照合済みが${WORD_NORMS.editionGate}語そろってから`)
+    expect(doc).toContain(`${WORD_NORMS.editionGate}語に届かなければ作れなかった印になります`)
+    expect(doc).toContain(`下書きは1つの回に${DRAFTS_PER_RUN}本まで`)
     const a = RATE_LIMITS.authorize
     expect(MAX_CONNECTIONS).toBe(2)
     expect(doc).toContain(`接続が${MAX_CONNECTIONS}あります（同時に${MAX_CONNECTIONS}まで）`)
@@ -599,6 +606,16 @@ describe('公開する形（wrangler deploy --dry-run）', () => {
     expect(names).toEqual(expect.arrayContaining([...FAKE_OUTLET_NAMES, '〇〇省', '△△庁', '□□ボイス', '××ニュース']))
     const texts = forbiddenTexts(names)
     expect(texts).toEqual(expect.arrayContaining(['FAKE_', 'fake-writer-model', 'fake-checker-model', 'Mozilla/']))
+    // 言葉の版のテストの物（見張りの文字列・作り物の急上昇の出どころ・E2E の入口の作り物の信号の段・作り物の URL の道）も見る
+    expect(texts).toEqual(expect.arrayContaining([...WORD_TEST_TEXTS]))
+    for (const t of [GUIDE_SENTINEL, TERM_SENTINEL, 'fake-trends', 'E2E_SIGNALS', 'withFakeSignals', 'putFakeSignal'])
+      expect(textProblems(`const s = "${t}"`, texts).length, t).toBeGreaterThan(0)
+    expect(textProblems(`const u = "${trendsPageUrl(1)}"; const g = "${sentinelArticles(1)[0].url}"`, texts)).toEqual(
+      expect.arrayContaining(['example.com/fake-', 'example.com/news/']),
+    )
+    // 見張りの文字列の名前（SENTINEL-…）は、テストの物の書き方でそろえる（bundle-check が頭の文字で見つける）
+    expect(GUIDE_SENTINEL.startsWith('SENTINEL-')).toBe(true)
+    expect(TERM_SENTINEL.startsWith('SENTINEL-')).toBe(true)
     const code = `const x = "${names[0]}"; const ua = "Mozilla/5.0"; const FAKE_SOURCES = []`
     expect(textProblems(code, texts)).toEqual(expect.arrayContaining(['FAKE_', 'Mozilla/', names[0]]))
     expect(textProblems('const credit = "出典: △△庁「題」・□□ボイス"', forbiddenTexts())).toEqual(['△△庁', '□□ボイス'])

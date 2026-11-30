@@ -6,6 +6,9 @@
 //   FAKE_PENDING。HTML は本番と同じ HTMLRewriter で読む）・作り物の出どころの fetch（FakeNews。日付は今の時刻から数える
 //   test/e2e/freshNews.ts）の3つだけ。殻（RPC の口と alarm）・SQL の口・ほかに渡す物は本番の物をそのまま使う（test/unit/e2eEntry.test.ts が
 //   確かめる）
+// - 急上昇の語の信号（言葉の版。作り直しの設計の 9.2 の W4c）: 信号を集める所（急上昇の一覧を読む信号の段）は W5a なので、それまでは
+//   取りに行く中身の候補集めの1歩（本番の collectStep）が終わった時に、作り物の信号（test/e2e/fakeSignals.ts の E2E_SIGNALS。道しるべに
+//   見張りの文字列）を表に直に入れる（withFakeSignals）。W5a で作り物の急上昇の一覧を FakeNews に置いたら外す
 // - この Worker の中のグローバルの fetch は、手元のエミュレーター（127.0.0.1・localhost）のほかへは出さない（府省・庁や Global Voices の
 //   サイト・本物の Firebase へは出ない。出ようとしたら送らずに失敗する。test/e2e/loopbackFetch.ts。test/support/netGuard.ts と同じ決まり）
 // 公開する形（npm --prefix connector run bundle-check）は本番の wrangler.jsonc だけをまとめるので、この入口は入らない（connector/test/ が
@@ -18,6 +21,7 @@ import type { VaultDeps } from '../../src/vault/core'
 import { createFetchWork } from '../../src/vault/tools/fetch'
 import { Vault as ProdVault } from '../../src/vault/Vault'
 import { FAKE_PENDING, FAKE_SOURCES, FakeNews } from '../support/fakeNews'
+import { E2E_SIGNALS, withFakeSignals } from './fakeSignals'
 import { seedFreshNews } from './freshNews'
 import { loopbackOnly } from './loopbackFetch'
 
@@ -42,7 +46,10 @@ export class Vault extends ProdVault {
     return {
       ...super.coreDeps(ctx, env),
       outlets: FAKE_OUTLETS,
-      fetchWork: createFetchWork({ ...DEFAULT_FETCH_ENV, sources: FAKE_SOURCES, pending: FAKE_PENDING }),
+      fetchWork: withFakeSignals(
+        createFetchWork({ ...DEFAULT_FETCH_ENV, sources: FAKE_SOURCES, pending: FAKE_PENDING }),
+        E2E_SIGNALS,
+      ),
       sourceFetch: news.fetch as typeof fetch,
     }
   }

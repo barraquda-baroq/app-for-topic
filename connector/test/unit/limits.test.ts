@@ -1,7 +1,7 @@
 // 上限（設計の 1.6・1.9・1.11）: DO の SQLite の1日の行の予算（40,000。UTC の日）と、3年分の作り物の辞書の作り直しが1日の予算の中で
 // 進み（日をまたいで続け）、その途中も今の表で引けること。書き込みの表と json の上限（作るだけ・表ごとの上限・id の形）・
 // 100件ずつの組・答えの長さ（10万字・1回 12,000字）・言葉の版の版（また話題に 2行）と辞書の束（7語ぶん）が json の上限に収まる（W4b）
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { termIdOf, termPackIdOf } from '../../../src/domain/ids'
 import { RECORD_LIMITS } from '../../../src/domain/limits'
 import { checkEdition, checkTermPack } from '../../../src/domain/validate'
@@ -18,9 +18,6 @@ import { drainAlarms, makeCore, OWNER, pairedCore } from '../support/harness'
 import { nodeSql } from '../support/nodeSql'
 
 const DAY = 24 * 3_600_000
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 describe('1日の行の予算（DO の SQLite）', () => {
   it('40,000 行まで数え、超える書き込みは断る。UTC の 0時に戻る。数は meta に書き戻す（作り直した DO も同じ数から）', () => {

@@ -280,7 +280,9 @@ export const topicListCandidates: ToolHandler = async (core, args, ctx) => {
     } else if (sec === 'notices') {
       const cands = notices
       lines.push(`発表の出どころごとの数（本文が${SOURCE_BODY_MIN_CHARS}字未満の物・PDF だけの物は入れていません）:`)
-      for (const src of env.sources) lines.push(sourceCountLine(core, run, src, cands.filter((c) => c.source === src.id).length))
+      // 発表を出さない信号だけの出どころ（本文のホストが無い急上昇の社）は並べない（出どころの状態は topic_status に出る）
+      for (const src of env.sources.filter((x) => x.hosts.body.length > 0))
+        lines.push(sourceCountLine(core, run, src, cands.filter((c) => c.source === src.id).length))
       body.push(`## 発表（府省・庁と Global Voices。${cands.length}件）`)
       if (!cands.length) body.push('（読める発表はありません）')
       for (const c of cands) body.push(candidateLine(c, env.sources))

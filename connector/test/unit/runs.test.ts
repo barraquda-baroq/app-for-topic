@@ -2,7 +2,7 @@
 // データの形の版・その枠の版がもうある・同じ枠の回が動いている・1日の数）、回の物を消す時（版か作れなかった印の後・期限・訂正だけの回の
 // 控えの1時間）、alarm のやる事の表（候補集めの続き・毎日の決まりの読み・気象庁の見張り（data が 'ok' の時だけ）・回の期限・写しの続き）、
 // topic_status(runId) の待ち、ホストごとの次に取ってよい時刻の予約
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { RUN_ID_RE } from '../../../src/domain/ids'
 import { fakeRecordsOf, makeFakeEdition } from '../../../src/test/fixtures/fakeEditions'
 import type { ToolCallContext, VaultCore } from '../../src/vault/core'
@@ -23,9 +23,6 @@ import { drainAlarms, pairedCore, seedRecords, type Clock } from '../support/har
 /** 日本時間の時刻（2026-11-19） */
 const jst = (h: number, m = 0, day = 19) => Date.UTC(2026, 10, day, h - 9, m, 0)
 const MODEL = 'fake-writer-model'
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 async function setup(now: number, opts: Parameters<typeof pairedCore>[1] = {}) {
   const fake = new FakeFirebase()

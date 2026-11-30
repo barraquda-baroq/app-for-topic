@@ -2,13 +2,11 @@
 // 当てた後に組み立て直して確かめる（人の守り・立場の分量の差も）・直した訳の数え（言葉の版の balance・verdict・knowledge・pick・copy）・
 // claims は直した数より少なくできない・読む前の照合を断る・5回まで・照合で外す・確かめが早すぎる下書き・直した文に資料の印の文字列を入れない・
 // 直す所の欄の道は topic_get_draft が見せた入力の道（同じ回のほかの下書きの語は termId で指す形）・照合で直した新しい語の持ち主が移る。
-// 作り物だけ（〇〇省・example.com・fake-checker-model）。決まりの文（guide/select.ts）は W4c まで読み込みで落ちるので差し替える
-import { describe, expect, it, vi } from 'vitest'
+// 作り物だけ（〇〇省・example.com・fake-checker-model）
+import { describe, expect, it } from 'vitest'
 import { termIdOf } from '../../../src/domain/ids'
 import { buildDraft, CHECKS_PER_DRAFT, EARLY_CHECK_MS, inputOf } from '../../src/vault/drafts'
 import { CHECKER, draftInput, draftSetup, fill, newTerm, seedMaterial, WRITER } from '../support/drafts'
-
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 /** 下書き n を、置いてある下書き id の置き換えとして置く（中身を少し替える） */
 const s2 = (call: (tool: string, args?: Record<string, unknown>) => Promise<{ text: string }>, n: number, id: string) =>
@@ -41,7 +39,7 @@ describe('照合の直す所を当てる（topic_check_draft）', () => {
     expect(r.isError, r.text).toBeUndefined()
     expect(r.text).toContain(`照合済みにしました: ${id}（当てた数 4・照合した事柄 5件）`)
     expect(r.text).toContain('置いてから2分たたずに照合済みになりました')
-    expect(r.text).toContain('照合済み 1本（数の門の3本まであと 2本）')
+    expect(r.text).toContain('照合済み 1語（数の門の3語まであと 2語）')
     expect(r.structured).toEqual({ created: [{ id, label: '順位 1・照合済み' }], skipped: [] })
     const row = core.store.draft(runId, id)!
     expect(row).toMatchObject({ status: 'verified', claims: 5, fixed: 4, checkModel: CHECKER, checks: 1 })
@@ -191,6 +189,9 @@ describe('照合の直す所を当てる（topic_check_draft）', () => {
     await call('topic_get_draft', { draft: a })
     const r = await check(a, [], { reject: '元の資料で数字を確かめられない' })
     expect(r.text).toContain(`${a} を照合で外しました（版には入れません）`)
+    // 次の手は1つだけ（照合で外した語は予備で書き直さない。まとめ役に予備を選ばせる言い方をしない）
+    expect(r.text).toContain('次: まとめ役に、外した訳を返す（照合で外した語は予備で書き直さない）')
+    expect(r.text).not.toContain('予備の語で書き直すか')
     expect(core.store.draft(runId, a)).toMatchObject({ status: 'rejected', rejectReason: '元の資料で数字を確かめられない' })
     expect(core.store.runTerms(runId)).toEqual([])
     expect(core.store.runCount(runId, 'rejected')).toBe(1)

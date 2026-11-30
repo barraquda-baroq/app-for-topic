@@ -2,7 +2,7 @@
 // 表ごとの軽い行（言葉は欄を選んで写す WordLite。記事への道しるべ・triggerKey の値は道具の答えに出ない・後で記録に欄を足しても写しに
 // 入らない）・辞書の束を辞書の今の形に当て、束の words を届けた語の表に当てる・30日で消す・作業の字数で区切る・持ち主が変わったら消す・
 // 消えないはずの表の数を比べて読み直す・書いた記録を読み直さずに写しへ入れる。作り物の1か月分の版（src/test/fixtures/fakeEditions.ts）で
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { findConnectorQuery, type ConnectorQueryMethod } from '../../../src/test/connectorQueries'
 import { fakeRecordsOf, makeFakeMonth, makeFakeEdition } from '../../../src/test/fixtures/fakeEditions'
 import { termIdOf, termPackIdOf } from '../../../src/domain/ids'
@@ -15,9 +15,6 @@ import { FakeFirebase } from '../support/fakeFirebase'
 import { drainAlarms, OWNER, pairedCore, seedRecords } from '../support/harness'
 
 const NOW = Date.UTC(2026, 10, 19, 3, 0, 0) // 2026-11-19 12:00（日本時間）
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 /** Firestore の問い合わせを見張る fetch（組んだ structuredQuery を取っておく） */
 function spyQueries(fake: FakeFirebase) {

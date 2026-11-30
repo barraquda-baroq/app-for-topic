@@ -4,8 +4,9 @@
 // 版を足せた時だけ・また話題に（コネクタが信号から作る。2つまで）・見た信号の数・AI の知識で書いた所の数・版の後に回の物が消える・
 // 作れなかった印・試しの回は書かない・書き込みの許可と日枠。道しるべ（題・社名・URL）は答えに出ない。作り物だけ（〇〇省・example.com・
 // fake-writer-model）
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { editionFailIdOf, termIdOf, topicShortId } from '../../../src/domain/ids'
+import { RETENTION_DAYS } from '../../../src/domain/jst'
 import { WORD_NORMS } from '../../../src/domain/limits'
 import type { Edition, TermPack, WordItem } from '../../../src/domain/types'
 import { fakeRecordsOf, makeFakeEdition } from '../../../src/test/fixtures/fakeEditions'
@@ -19,9 +20,6 @@ import { FakeFirebase } from '../support/fakeFirebase'
 import { CHECKER, draftInput, draftSetup, fill, jst, newTerm, placeVerified, seedMaterial, WRITER } from '../support/drafts'
 import { drainAlarms, OWNER, seedRecords } from '../support/harness'
 import { beginRun, GUIDE_SENTINEL, itemsOf, seedSignal, verifiedWords } from '../support/words'
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 /** commit の書き込みの名前の並び（表:id）を覚える fetch */
 function recordingFake() {
@@ -60,7 +58,7 @@ describe('言葉を足す（topic_add_words）', () => {
     const refused = await two.call('topic_add_words', { items: itemsOf(two.ids) })
     expect(refused.isError).toBe(true)
     expect(refused.text).toContain(
-      '照合済みの下書きが3本そろうまで、言葉は足せません（照合済み 2本（数の門は3本）。何も書いていません）',
+      '照合済みの下書きが3語そろうまで、言葉は足せません（照合済み 2語（数の門は3語）。何も書いていません）',
     )
     expect(two.commits).toEqual([])
 
@@ -547,6 +545,24 @@ describe('また話題に（〔問I〕の A。コネクタが信号から作る�
     expect(r.text).not.toContain(GUIDE_SENTINEL)
   })
 
+  it('次の日の版の回で、前の日に いま話題 で届けた語を置くと、30日の決まりを言う決まった文（PREV_DATE_TEXT）で断る', async () => {
+    const s = await verifiedRun(3)
+    await s.call('topic_add_words', { items: itemsOf(s.ids) })
+    await s.call('topic_add_edition', { order: s.ids })
+    // 次の日（11/20）の 12:00版の回
+    const next = await beginRun(s, jst(10, 16, 20))
+    seedMaterial(s.core, next.runId, 13)
+    const rewrite = await next.call('topic_save_draft', {
+      model: 'fake-writer-model',
+      word: draftInput(13, { word: { termId: termIdOf('作り物の語3') }, reading: 'つくりもののご' }),
+    })
+    expect(rewrite.isError).toBe(true)
+    expect(rewrite.text).toContain(`- word: ${PREV_DATE_TEXT}`)
+    expect(PREV_DATE_TEXT).toContain(`前に届けた日から${RETENTION_DAYS}日あけた時だけ書き直します`)
+    expect(PREV_DATE_TEXT).toContain('定番の言葉としては書き直しません')
+    expect(rewrite.text).not.toContain('prevDate')
+  })
+
   it('30日あけて再び急上昇した いま話題 の語は書き直せて（前にも の日が付く）、この版で書き直した語は また話題に にしない', async () => {
     const s = await verifiedRun(3)
     await s.call('topic_add_words', { items: itemsOf(s.ids) })
@@ -725,7 +741,7 @@ describe('試しの回（足す道具は確かめだけ）', () => {
     const r = await s.call('topic_add_words', { items: itemsOf(s.ids) })
     expect(r.isError, r.text).toBeUndefined()
     expect(r.text).toContain('試しの回なので、クラウドには何も書きません（足すと: 言葉 2語）')
-    expect(r.text).toContain('版の回なら断ります: 照合済み 2本（数の門は3本）')
+    expect(r.text).toContain('版の回なら断ります: 照合済み 2語（数の門は3語）')
     const e = await s.call('topic_add_edition', { order: s.ids })
     expect(e.isError, e.text).toBeUndefined()
     expect(e.text).toContain(

@@ -394,10 +394,19 @@ export const topicLookupTerms: ToolHandler = async (core, args, ctx) => {
       const k = knownNow(known, e) ? '・いまの説明で知ってる（見出しにしない）' : ''
       out.push(`${head}辞書にあります ${entryLine(e)}${deliveredText(core.dictionary.delivered(e.termId))}${k}`)
     } else if (ids.length > 1) {
+      // 語ごとに、届けた日と「知ってる」も添える（選ぶ係が、引き直さずに外す語を決められるように）
       const list = ids
         .map((id) => core.dictionary.get(id))
         .filter((e): e is TermEntry => e !== null)
-        .map((e) => `${e.termId}「${stripMarks(e.key)}」`)
+        .map((e) => {
+          const d = core.dictionary.delivered(e.termId)
+          const marks = [
+            d ? `届けた: ${monthDayText(d.date)}（${KIND_TEXTS[d.kind] ?? '―'}）` : '',
+            knownNow(known, e) ? 'いまの説明で知ってる' : '',
+          ]
+          const note = marks.filter(Boolean).join('・')
+          return `${e.termId}「${stripMarks(e.key)}」${note ? `（${note}）` : ''}`
+        })
       out.push(`${head}2つ以上の語に当たります（${list.join('・')}）。termId で指してください`)
     }
     for (const p of pending) out.push(`${head}同じ回で足す語 ${entryLine(p.entry)}（${p.draft} の下書き）`)

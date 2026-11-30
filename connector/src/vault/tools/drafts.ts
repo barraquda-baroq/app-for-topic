@@ -119,7 +119,7 @@ function deadlineLine(run: RunRow): string | null {
 /** 照合済みの数の1行 */
 function gateLine(core: Core, run: RunRow): string {
   const { verified, left } = verifiedCount(core.store, run.runId)
-  return `照合済み ${verified}本（数の門の${WORD_NORMS.editionGate}本まで${left ? `あと ${left}本` : '届きました'}）`
+  return `照合済み ${verified}語（数の門の${WORD_NORMS.editionGate}語まで${left ? `あと ${left}語` : '届きました'}）`
 }
 
 /** 見出しの語の表記（下書きの一覧の行。辞書に無い語は new の表記、辞書の語は辞書か同じ回の語の表記） */
@@ -452,7 +452,7 @@ export const topicCheckDraft: ToolHandler = async (core, args, ctx) => {
         [
           `${out.row.draftId} を照合で外しました（版には入れません）。${patches.length ? '直す所は当てていません。' : ''}`,
           gate,
-          '次: まとめ役に、外した訳を返す（予備の語で書き直すかはまとめ役が決める。照合で外した語は予備で書き直さない）',
+          '次: まとめ役に、外した訳を返す（照合で外した語は予備で書き直さない）',
         ].join('\n'),
       ),
       structured: draftStructured(out.row),
@@ -468,7 +468,7 @@ export const topicCheckDraft: ToolHandler = async (core, args, ctx) => {
   lines.push(
     left
       ? `次: 照合済みの id（${out.row.draftId}）をまとめ役に返す`
-      : `次: 照合済みの id（${out.row.draftId}）をまとめ役に返す（照合済みが${WORD_NORMS.editionGate}本そろったので、まとめ役は topic_add_words で足せます）`,
+      : `次: 照合済みの id（${out.row.draftId}）をまとめ役に返す（照合済みが${WORD_NORMS.editionGate}語そろったので、まとめ役は topic_add_words で足せます）`,
   )
   return { ...ok(lines.join('\n')), structured: draftStructured(out.row) }
 }

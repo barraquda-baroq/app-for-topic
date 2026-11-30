@@ -591,17 +591,21 @@ export function checkWord(word: unknown, opts: WordCheckOptions = {}): CheckResu
 
   // 前に届けた日と繰り返し（〔問I〕の A。作り直しの設計の 2.9）: 定番は一度見出しにした語を繰り返さない。いま話題は、前に届けた日から30日
   // あけた時だけ書き直す（版の日付 − 30日の日より後なら、前の言葉はまだ30日の内にあるので、版の「また話題に」の行にする。30日の境は
-  // src/domain/jst.ts の retentionBoundary と同じ）。前に届けた言葉が定番だったかは記録に無いので、コネクタが「届けた」の表で見る
+  // src/domain/jst.ts の retentionBoundary と同じ）。前に届けた言葉が定番だったかは記録に無いので、コネクタが「届けた」の表で見る。
+  // 版の日付と同じ日（同じ日の前の版で届けた語）は「届けた」語なので、日付の前後では断らず、下の30日の決まり・定番の決まりの文で断る
+  // （W4a・W4b の点検の決め。2026-11-30）。版の日付より後の日だけを、日付の誤りとして断る。どの文にも欄の名前 prevDate を入れる（コネクタは
+  // この名前で見分けて、書く係には欄の名前を引かない決まった文 PREV_DATE_TEXT を返す。connector/src/vault/drafts.ts）
   if (w.prevDate !== null) {
     if (!isYmd(w.prevDate)) c.err('prevDate', 'format', "prevDate は 'YYYY-MM-DD' か null にしてください")
-    else if (edition && w.prevDate >= edition.date) c.err('prevDate', 'rule', 'prevDate は版の日付より前の日にしてください')
+    else if (edition && w.prevDate > edition.date)
+      c.err('prevDate', 'rule', 'prevDate は版の日付か、それより前の日にしてください')
     else if (w.kind === 'staple')
       c.err('prevDate', 'rule', '定番の言葉は、前に見出しにした語を繰り返しません（prevDate のある語は定番にしない）')
     else if (edition && w.kind === 'trend' && w.prevDate > addDaysToDate(edition.date, -RETENTION_DAYS))
       c.err(
         'prevDate',
         'rule',
-        `いま話題の言葉を書き直せるのは、前に届けた日から${RETENTION_DAYS}日あけた時だけです（${RETENTION_DAYS}日の内は版の「また話題に」の行にしてください）`,
+        `いま話題の言葉を書き直せるのは、前に届けた日（prevDate）から${RETENTION_DAYS}日あけた時だけです（${RETENTION_DAYS}日の内は版の「また話題に」の行にしてください）`,
       )
   }
 

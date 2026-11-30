@@ -7,6 +7,9 @@
 //   dexie・firebase・react・zustand、アプリの画面・端末内の保存・同期のエンジンは入っていない
 // - テストの物（src/test/・connector/test/）が入っていない。作り物の名前（FAKE_ の名前・作り物の社の名前）も、ブラウザの名前
 //   （Mozilla/。コネクタは取りに行く時にブラウザを名乗らない）も、まとめた中身に無い
+// - 言葉の版（作り直しの設計の 10.。W4c）: テストの見張りの文字列（SENTINEL-…。記事への道しるべ・急上昇の語・既読などに入れる物）・
+//   作り物の急上昇の出どころ（fake-trends）と E2E の入口の作り物の信号の段（connector/test/e2e/fakeSignals.ts の E2E_SIGNALS・
+//   withFakeSignals・putFakeSignal）・作り物の道しるべと出どころの URL の道（example.com/news/・example.com/fake-）も、まとめた中身に無い
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -50,9 +53,20 @@ export function fakeOutletNames(file = path.join(repoDir, 'src', 'test', 'fixtur
   return [...names]
 }
 
-/** まとめた中身に入ってはいけない文字（作り物の名前・ブラウザの名前） */
+/** 言葉の版のテストの物の文字（見張りの文字列・作り物の急上昇の出どころ・E2E の入口の作り物の信号の段・作り物の URL の道） */
+export const WORD_TEST_TEXTS = [
+  'SENTINEL-',
+  'fake-trends',
+  'E2E_SIGNALS',
+  'withFakeSignals',
+  'putFakeSignal',
+  'example.com/news/',
+  'example.com/fake-',
+]
+
+/** まとめた中身に入ってはいけない文字（作り物の名前・ブラウザの名前・言葉の版のテストの物の文字） */
 export function forbiddenTexts(names = fakeOutletNames()) {
-  return ['FAKE_', 'fake-writer-model', 'fake-checker-model', 'Mozilla/', ...names]
+  return ['FAKE_', 'fake-writer-model', 'fake-checker-model', 'Mozilla/', ...WORD_TEST_TEXTS, ...names]
 }
 
 /** ソースマップの sources からリポジトリの直下からの相対パスにする */
@@ -121,7 +135,7 @@ export async function bundleCheck({ quiet = false } = {}) {
     return { ok: false, problems, texts, app, size }
   }
   say(
-    '  ✓ dexie・firebase・react・zustand とアプリの画面・同期のエンジン・テストの物・作り物の名前・ブラウザの名前は入っていません',
+    '  ✓ dexie・firebase・react・zustand とアプリの画面・同期のエンジン・テストの物・作り物の名前・見張りの文字列・ブラウザの名前は入っていません',
   )
   return { ok: true, problems, texts, app, size }
 }

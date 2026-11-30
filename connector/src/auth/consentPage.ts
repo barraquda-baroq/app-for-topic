@@ -9,18 +9,19 @@ import { escapeHtml, page } from '../http'
 
 /** Claude ができる事（足すだけ。読むのは版の記録の一部） */
 export const CONSENT_CAN: readonly string[] = [
-  '版・話題・辞書・作れなかった印・訂正を足す',
-  '前の版の話題・辞書・「知ってる」語を読む',
+  '版・言葉・辞書・作れなかった印・訂正を足す',
+  '前の版の言葉・辞書・「知ってる」語を読む',
 ]
 
 /** Claude ができない事 */
 export const CONSENT_CANNOT: readonly string[] = ['消す・直す', '既読など読み手の記録を読む', 'アプリの設定を変える']
 
 /**
- * 資料の出どころの1行（サーバーの説明の 1. と同じ事。手順書 docs/CONNECTOR.md の頭と 1-A にも同じ文を書く。
- * connector/test/unit/scripts.test.ts が比べる）
+ * 資料の出どころの1行（サーバーの説明の1行目と同じ文。作り直しの設計の 4.7。手順書 docs/CONNECTOR.md の頭と 1-A の手順 8 にも同じ文を書く。
+ * connector/test/unit/scripts.test.ts と test/unit/mcp.test.ts が比べる）
  */
-export const CONSENT_SOURCES = '資料は、作者が許した出どころ（府省・庁の発表と Global Voices）だけを、コネクタが取りに行きます。'
+export const CONSENT_SOURCES =
+  '資料は、作者が許した出どころ（府省・庁の発表・Global Voices・Google トレンドの急上昇の一覧）だけを、コネクタが取りに行きます。急上昇の一覧に付く記事は、コネクタが版に付ける物で、Claude には渡しません。'
 
 export function consentPage(details: ConsentDescription, handle: string, appOrigin: string, headers: Headers): Response {
   const name = escapeHtml(details.clientName || 'Claude')

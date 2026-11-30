@@ -6,11 +6,19 @@
 //   替える3つ（outlets・fetchWork・sourceFetch）だけを足す。RPC の口・alarm・SQL の口は本番の物を受け継ぐ。Worker の口は本番の src/index.ts
 // - 本番の入口（src/）は E2E の入口・作り物を読み込まない（公開する中身に入らない。まとめた中身は bundle-check でも見る）
 // - E2E の入口の作り物の出どころは example.com だけ。その Worker のグローバルの fetch は、ループバックのほかへ送らない（loopbackFetch.ts）
+// - 言葉の版（W4c）: 作り物の出どころに急上昇の社（▽▽トレンド。本文を取らない）を足した。信号を集める所は W5a なので、E2E の入口は
+//   取りに行く中身（本番の createFetchWork）を withFakeSignals で包み、候補集めが終わった時に作り物の信号だけを表に入れる（ほかの歩みと
+//   出どころの data は本番の物のまま。probe の回・訂正だけの回には入れない。1回だけ）
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { FAKE_CREDIT_OUTLETS, FAKE_OUTLETS } from '../../../src/test/fixtures/fakeOutlets'
+import { E2E_SIGNALS, GUIDE_SENTINEL, signalCidOf, withFakeSignals } from '../e2e/fakeSignals'
 import { loopbackOnly, loopbackUrl } from '../e2e/loopbackFetch'
-import { FAKE_SOURCES } from '../support/fakeNews'
+import { AI_AS_OF, quietFetchWork, WRITER } from '../support/drafts'
+import { FakeFirebase } from '../support/fakeFirebase'
+import { FAKE_SOURCES, idleFetchWork } from '../support/fakeNews'
+import { drainAlarms, pairedCore } from '../support/harness'
 
 const connectorDir = path.resolve(import.meta.dirname, '../..')
 const read = (p: string) => fs.readFileSync(path.join(connectorDir, p), 'utf8')
@@ -89,14 +97,21 @@ describe('E2E のテストの入口', () => {
     expect(cls).toMatch(/^ {2}static override coreDeps\(ctx: DurableObjectState, env: Env\): VaultDeps \{$/m)
     expect(e2e).not.toMatch(/DurableObject\b(?!State)/)
     expect(e2e).not.toMatch(/new VaultCore\(/)
-    // 本番の渡す物をそのまま受け（...super.coreDeps）、作り物に替える3つだけを足す
+    // 本番の渡す物をそのまま受け（...super.coreDeps）、作り物に替える3つだけを足す（6字下げの行が欄。値が長い欄は深い字下げの行へ続く）
     const ret = code(block(cls, '    return {', '\n    }'))
     const lines = ret.split('\n').slice(1, -1)
     expect(lines[0]).toBe('      ...super.coreDeps(ctx, env),')
-    expect(lines.slice(1).map((l) => /^ {6}(\w+): /.exec(l)?.[1])).toEqual(['outlets', 'fetchWork', 'sourceFetch'])
+    const keys = lines.slice(1).filter((l) => /^ {6}\w/.test(l))
+    expect(keys.map((l) => /^ {6}(\w+): /.exec(l)?.[1])).toEqual(['outlets', 'fetchWork', 'sourceFetch'])
+    // ほかの行は、値の続き（深い字下げ）か、続いた値の閉じ括弧だけ（6字下げの ...展開 などで欄を足さない）
+    expect(lines.slice(1).filter((l) => !/^ {6}\w+: |^ {8,}\S|^ {6}\),$/.test(l))).toEqual([])
     expect(e2e).toContain('outlets: FAKE_OUTLETS')
     expect(e2e).toContain('sources: FAKE_SOURCES')
     expect(e2e).toContain('sourceFetch: news.fetch')
+    // 取りに行く中身は、本番の createFetchWork（作り物の出どころの data）を withFakeSignals で包んだ物だけ
+    expect(ret.replace(/\s+/g, ' ')).toContain(
+      'fetchWork: withFakeSignals( createFetchWork({ ...DEFAULT_FETCH_ENV, sources: FAKE_SOURCES, pending: FAKE_PENDING }), E2E_SIGNALS, ),',
+    )
     // 本番の Vault は、作った型（new.target）の coreDeps で VaultCore を作り、作り物に替える3つを渡さない（既定の DEFAULT_OUTLETS・
     // 出どころの data・グローバルの fetch）。coreDeps は static（RPC の口に出さない）
     expect(prod).toContain('this.#core = new VaultCore((new.target as typeof Vault).coreDeps(ctx, env))')
@@ -154,5 +169,77 @@ describe('E2E のテストの入口', () => {
       for (const h of [...s.hosts.list, ...s.hosts.body]) expect(h, s.id).toBe('example.com')
       for (const l of s.lists) expect(new URL(l.url).hostname, s.id).toBe('example.com')
     }
+  })
+
+  it('作り物の急上昇の社（▽▽トレンド）は信号だけの社で、本文のホストを持たない（取り方の一覧は W5a）', () => {
+    const trends = FAKE_SOURCES.filter((s) => s.outlet === FAKE_CREDIT_OUTLETS.trends)
+    expect(trends.map((s) => s.id)).toEqual(['fake-trends'])
+    expect(trends[0].hosts.body).toEqual([])
+    expect(FAKE_OUTLETS.outletEntries.get(FAKE_CREDIT_OUTLETS.trends)?.role).toBe('signal')
+    // E2E の信号の道しるべは作り物の社・example.com・見張りの文字列だけ
+    for (const sig of E2E_SIGNALS) {
+      const json = JSON.stringify(sig.articles ?? [])
+      for (const u of json.match(/https?:\/\/[^"]*/g) ?? []) expect(new URL(u).hostname).toBe('example.com')
+    }
+    expect(JSON.stringify(E2E_SIGNALS)).toContain(GUIDE_SENTINEL)
+  })
+})
+
+describe('E2E の入口の作り物の信号の段（withFakeSignals）', () => {
+  async function setup(work = quietFetchWork()) {
+    const made = await pairedCore(new FakeFirebase(), { outlets: FAKE_OUTLETS, fetchWork: withFakeSignals(work, E2E_SIGNALS) })
+    await drainAlarms(made.core, made.clock)
+    const begin = async (args: Record<string, unknown>) => {
+      const r = await made.core.callTool('topic_begin_run', { model: WRITER, ...args }, { grant: made.grant })
+      const runId = /runId: (r\d{12}-[0-9a-z]{4})/.exec(r.text)?.[1]
+      expect(runId, r.text).toBeTruthy()
+      await drainAlarms(made.core, made.clock)
+      return runId!
+    }
+    return { ...made, begin }
+  }
+  const signals = (core: Awaited<ReturnType<typeof setup>>['core'], runId: string) =>
+    core.store.candidates(runId).filter((c) => c.kind === 'signal')
+
+  it('候補集めが終わった時に、版の回へ作り物の信号を1回だけ入れる（道しるべは入れる時に切る・落とす）。答えに道しるべは出ない', async () => {
+    const s = await setup()
+    const runId = await s.begin({ kind: 'edition', aiAsOf: AI_AS_OF })
+    expect(signals(s.core, runId).map((c) => [c.cid, c.title, c.source])).toEqual(
+      E2E_SIGNALS.map((x, i) => [signalCidOf(i + 1), x.term, 'fake-trends']),
+    )
+    // 2つ目の信号: 長すぎる題は切り、http の URL は落とす
+    const links = s.core.store.guideLinks(runId, signalCidOf(2))
+    expect(links).toHaveLength(1)
+    expect(Array.from(links[0].title).length).toBeLessThanOrEqual(200)
+    const status = await s.core.callTool('topic_status', { runId }, { grant: s.grant })
+    expect(status.text).toContain(`候補集め: 終わりました（信号: 急上昇 ${E2E_SIGNALS.length}語`)
+    expect(status.text).not.toContain(GUIDE_SENTINEL)
+    // もう一度 alarm が回っても、入れ直さない
+    await s.core.alarm()
+    expect(signals(s.core, runId)).toHaveLength(E2E_SIGNALS.length)
+  })
+
+  it('probe の回・訂正だけの回には入れない。ほかの歩み（決まりの読み・気象庁の見張り）と出どころの data は包んだ物のまま', async () => {
+    const s = await setup()
+    const probe = await s.begin({ kind: 'trial', probe: 'hosts' })
+    expect(signals(s.core, probe)).toEqual([])
+    const trial = await s.begin({ kind: 'trial', aiAsOf: AI_AS_OF })
+    expect(signals(s.core, trial)).toHaveLength(E2E_SIGNALS.length)
+    const fix = await s.begin({ kind: 'correction' })
+    expect(signals(s.core, fix)).toEqual([])
+    const inner = idleFetchWork()
+    const rules = vi.spyOn(inner, 'rulesStep')
+    const jma = vi.spyOn(inner, 'jmaWatchStep')
+    const wrapped = withFakeSignals(inner, E2E_SIGNALS)
+    expect(wrapped.sources).toBe(inner.sources)
+    // 取りに行く部品の env（envOf が読む。作り物の出どころの data）も、包む前の物のまま
+    const work = quietFetchWork() as ReturnType<typeof quietFetchWork> & { env?: unknown }
+    expect(work.env).toBeDefined()
+    expect((withFakeSignals(work, E2E_SIGNALS) as typeof work).env).toBe(work.env)
+    await wrapped.rulesStep(s.core, 1)
+    await wrapped.jmaWatchStep(s.core, 2)
+    expect(rules).toHaveBeenCalledWith(s.core, 1)
+    expect(jma).toHaveBeenCalledWith(s.core, 2)
+    expect(wrapped.jmaWatchEnabled()).toBe(inner.jmaWatchEnabled())
   })
 })

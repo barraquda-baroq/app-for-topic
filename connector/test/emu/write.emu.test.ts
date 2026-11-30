@@ -3,7 +3,7 @@
 // （写しを消して取り込み直すと、辞書と届けた語の表も束から戻る）。書き込みの許可をオフにすると断る・試しの回は何も書かない・訂正だけの回の訂正が
 // ルールを通る。作り物だけ（作り物の社 FAKE_OUTLETS・作り物の出どころの data・example.com・fake-writer-model）。候補と資料の控えは DO の表に
 // 直に入れる（取りに行かない）。エミュレーター（127.0.0.1）のほかへは出ない
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { correctionIdOf, termIdOf, topicShortId } from '../../../src/domain/ids'
 import { jstDateOf } from '../../../src/domain/jst'
 import { checkRecord } from '../../../src/domain/validate'
@@ -23,9 +23,6 @@ import {
   useRules,
   type EmuVault,
 } from './harness'
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 beforeAll(async () => {
   await useRules(prodRules)

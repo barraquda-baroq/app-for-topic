@@ -5,59 +5,22 @@
 // - beginRun: 同じ Vault で次の回を始める（aiAsOf つき）
 // - verifiedWords: 候補と控えを入れ、照合済みの下書きを n 本置く（support/drafts.ts の draftInput・placeVerified）
 import type { WordDraftInput } from '../../../src/domain/input'
-import type { GuideArticle } from '../../../src/domain/types'
 import type { VaultCore } from '../../src/vault/core'
-import { AI_AS_OF, draftInput, placeVerified, seedMaterial, trendsPageUrl, WRITER, type draftSetup } from './drafts'
+import { putFakeSignal, type FakeSignal } from '../e2e/fakeSignals'
+import { AI_AS_OF, draftInput, placeVerified, seedMaterial, WRITER, type draftSetup } from './drafts'
 import { drainAlarms } from './harness'
+
+export { GUIDE_SENTINEL, sentinelArticles } from '../e2e/fakeSignals'
 
 type Setup = Awaited<ReturnType<typeof draftSetup>>
 export type Call = Setup['call']
 
-/** 記事への道しるべの見張りの文字列（作り物の題・社名・URL に入れ、どの答えにも出ない事を見る） */
-export const GUIDE_SENTINEL = 'SENTINEL-GUIDE-7f3a'
-
-/** 作り物の道しるべ（見張りの文字列入り） */
-export const sentinelArticles = (n: number): GuideArticle[] => [
-  {
-    title: `作り物の記事の題 ${GUIDE_SENTINEL}-${n}`,
-    outletName: `作り物の社 ${GUIDE_SENTINEL}`,
-    url: `https://example.com/news/${GUIDE_SENTINEL}-${n}`,
-  },
-]
-
 /**
- * 急上昇の語の候補を表に直に入れる（cid は c0050 から。発表の候補 c000n と重ねない）。extra は配信の pubDate・検索の数の段・geo。
- * 道しるべは guide_links に（入れる時に切る・落とす）
+ * 急上昇の語の候補を表に直に入れる（cid は c0050 の次から。発表の候補 c000n と重ねない）。extra は配信の pubDate・検索の数の段・geo。
+ * 道しるべは guide_links に（入れる時に切る・落とす）。中身は E2E のテストの入口と同じ部品（test/e2e/fakeSignals.ts の putFakeSignal）
  */
-export function seedSignal(
-  core: VaultCore,
-  runId: string,
-  n: number,
-  opts: { term: string; articles?: unknown; pubDate?: string | null; traffic?: string; url?: string },
-): string {
-  const cid = `c${String(50 + n).padStart(4, '0')}`
-  core.store.putCandidates([
-    {
-      runId,
-      cid,
-      source: 'fake-trends',
-      url: opts.url ?? trendsPageUrl(n),
-      title: opts.term,
-      published: null,
-      atMs: core.now() - 3_600_000,
-      tags: [],
-      readable: true,
-      kind: 'signal',
-      extra: {
-        pubDate: opts.pubDate === undefined ? 'Thu, 19 Nov 2026 00:30:00 +0000' : opts.pubDate,
-        traffic: opts.traffic ?? '20000+',
-        geo: 'JP',
-      },
-    },
-  ])
-  core.store.putGuideLinks(runId, cid, opts.articles ?? sentinelArticles(n))
-  return cid
-}
+export const seedSignal = (core: VaultCore, runId: string, n: number, opts: FakeSignal): string =>
+  putFakeSignal(core, runId, n, opts)
 
 /** 同じ Vault で回を始める（runId と、その回の道具を呼ぶ関数） */
 export async function beginRun(

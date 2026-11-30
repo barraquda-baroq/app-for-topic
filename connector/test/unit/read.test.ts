@@ -2,7 +2,7 @@
 // topic_status（連携していない時も答える・枠は数で出さない・版と枠・出どころの状態・回の候補集めと probe の表に題が出ない）・
 // topic_list_recent（直近3日・6版の order の言葉だけ・言葉の行・資料の印。道しるべ・きっかけの語・triggerKey は出さない）・
 // topic_lookup_terms（辞書・届けた日・知ってる・別名で当たる・読み・同じ回の語・2つに当たる語）
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { termIdOf, termPackIdOf, topicShortId } from '../../../src/domain/ids'
 import type { TermEntry } from '../../../src/domain/types'
 import { fakeRecordsOf, makeFakeEdition, makeFakeMonth } from '../../../src/test/fixtures/fakeEditions'
@@ -14,9 +14,6 @@ import { FakeFirebase } from '../support/fakeFirebase'
 import { drainAlarms, makeCore, OWNER, pairedCore, seedRecords } from '../support/harness'
 
 const NOW = Date.UTC(2026, 10, 19, 3, 0, 0) // 2026-11-19 12:00（日本時間）
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 async function month(days = 5, over: Parameters<typeof pairedCore>[1] = {}) {
   const fake = new FakeFirebase()
@@ -280,9 +277,22 @@ describe('topic_lookup_terms', () => {
     const alias = fakeEntry('作り物の制度', { aliases: ['作り物のしくみ'] })
     const extra = makeFakeEdition({ date: '2026-11-16', slot: '12', seed: 'lookup' }).termPack
     const entries = [...party, alias]
+    // 添え字だけ違う2つの語の1つ目は見出しとして届けた語、2つ目はいまの説明で知ってる語（2つに当たる時も、語ごとに印を添える）
+    const words = [{ termId: party[0].termId, kind: 'trend', field: 'politics', related: [] }]
     seedRecords(fake, [
-      { table: 'termPacks', record: { ...extra, id: termPackIdOf(extra.editionId, entries), entries, words: [] } as never },
+      { table: 'termPacks', record: { ...extra, id: termPackIdOf(extra.editionId, entries), entries, words } as never },
     ])
+    fake.putRecord(OWNER, 'knownTerms', {
+      id: party[1].termId,
+      v: 1,
+      createdAt: NOW - 10,
+      updatedAt: NOW - 10,
+      by: 'user',
+      ai: null,
+      term: party[1].term,
+      asOf: '2099-12',
+      on: true,
+    } as never)
     // いちばん新しい版の1位の言葉（見出しとして届けた語）と、つながる言葉だけの語
     const newest = m.editions[m.editions.length - 1]
     const head = newest.topics[0]
@@ -322,6 +332,9 @@ describe('topic_lookup_terms', () => {
     expect(r.text).toMatch(
       /- 「作り物の党」: 2つ以上の語に当たります（.*作り物の党（〇〇）.*作り物の党（△△）|.*作り物の党（△△）.*作り物の党（〇〇）/,
     )
+    const both = r.text.split('\n').find((l) => l.startsWith('- 「作り物の党」: '))!
+    expect(both).toContain(`${party[0].termId}「作り物の党（〇〇）」（届けた: 11/16（いま話題））`)
+    expect(both).toContain(`${party[1].termId}「作り物の党（△△）」（いまの説明で知ってる）`)
     // 別名（term_forms）でも当たる
     expect(r.text).toContain(
       `- 「作り物のしくみ」: 辞書にあります ${alias.termId}「作り物の制度」（key: 作り物の制度・別名: 作り物のしくみ）`,

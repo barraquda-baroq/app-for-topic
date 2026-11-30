@@ -11,10 +11,15 @@
 // - claude.ai: このテストが代わりに務める（DCR で登録したクライアント。DCR はこのテストの設定でだけ有効にする（ENABLE_DCR）。claude.ai の
 //   公開の識別子（CIMD）は connector/test/worker の workerd のテストで確かめている）
 // 流れ: 接続（/authorize）→ 同意［Topic Studio で確認する］→ アプリの連携の画面で［許可する］→ /pair/callback → claude.ai へ code
-//   → トークン → 道具（試しの回: 候補を集め・下書き・照合・話題・版を確かめるだけで何も書かない → 版の回: 同じ流れで版を足す）
-//   → トップに版が出て、作り物の〇〇省の話題の詳細に出典の表示（「…を加工して作成」）→ 設定（URL のコピー・状態・接続の一覧）
-//   →「書き込みを許可」をオフ（版の回も訂正も断る・読むのは続く）→ 2つ目の接続（前の接続は切れない。topic_status の最後の行「この接続」）
-//   → 名前を変える → 1つ解除（その接続だけ 401）→［連携をすべて解除］（401）
+//   → トークン → 道具（言葉の版。作り直しの設計の 4.3・9.2 の W4c。試しの回: 回を始め（aiAsOf）・信号と発表を集め・下書き・照合・言葉・
+//   版を確かめるだけで何も書かない → 版の回: 同じ流れで、数の門（照合済み3語）を確かめてから言葉と版を足す）
+//   → トップに版が出て、急上昇の語を見出しにした言葉の詳細（word-detail）に、拾ったきっかけ・記事への道しるべ・〇〇省の出典の表示
+//   （「…を加工して作成」）→ 設定（URL のコピー・状態・接続の一覧）→「書き込みを許可」をオフ（版の回も訂正も断る・読むのは続く）
+//   → 2つ目の接続（前の接続は切れない。topic_status の最後の行「この接続」）→ 名前を変える → 1つ解除（その接続だけ 401）
+//   →［連携をすべて解除］（401）
+// 急上昇の語の信号は、E2E の入口が候補集めの終わりに表へ入れる作り物（connector/test/e2e/fakeSignals.ts。信号を集める所は W5a）で、
+// 記事への道しるべの題・社名・URL に見張りの文字列が入っている。道具の答え（Claude に渡る物）のどれにも、その文字列と道しるべの URL が
+// 出ない事を見る（アプリの詳細には、読み手のための道しるべとして出る）
 // コネクタの部品（npm --prefix connector ci）が無ければ、このテストは飛ばす（CI では飛ばさずに落とす）。データは作り物だけ
 import { expect, test, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test'
 import { createHash, randomBytes } from 'node:crypto'
@@ -24,8 +29,9 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { creditText } from '../src/domain/credit'
 import { topicShortId } from '../src/domain/ids'
-import type { TopicDraftInput } from '../src/domain/input'
-import type { Source } from '../src/domain/types'
+import type { WordDraftInput } from '../src/domain/input'
+import { WORD_NORMS } from '../src/domain/limits'
+import type { Field, GuideArticle, Source, Trigger } from '../src/domain/types'
 import {
   adminCreateOwner,
   adminDocIds,
@@ -76,6 +82,20 @@ let origin = ''
  * ループバックの時だけ）
  */
 let workerOrigin = ''
+
+/**
+ * E2E の入口が入れる作り物の信号（connector/test/e2e/fakeSignals.ts）の見張りの文字列と、1つ目の信号の語。食い違わないよう、そのファイルの
+ * 文から読む
+ */
+const fakeSignalsSource = fs.readFileSync(path.join(connectorDir, 'test/e2e/fakeSignals.ts'), 'utf8')
+const GUIDE_SENTINEL = /^export const GUIDE_SENTINEL = '([^']+)'$/m.exec(fakeSignalsSource)![1]
+const SIGNAL_WORD = /export const E2E_SIGNALS[^=]*= \[\s*\{ term: '([^']+)' \}/.exec(fakeSignalsSource)![1]
+const SIGNAL_COUNT = [...fakeSignalsSource.slice(fakeSignalsSource.indexOf('export const E2E_SIGNALS')).matchAll(/\bterm: '/g)]
+  .length
+/** 回に渡す AI の知識の時点（作り物の値） */
+const AI_AS_OF = '2026-05'
+/** 数の門（〔問G〕。照合済みの言葉がこの数にそろうまで、版の回は言葉を足さない） */
+const GATE = WORD_NORMS.editionGate
 
 const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex')
 const b64url = (b: Buffer) => b.toString('base64url')
@@ -189,94 +209,176 @@ async function callTool(accessToken: string, name: string, args: Record<string, 
   return { status: r.status, text: result.content.map((c) => c.text).join('\n'), isError: result.isError === true }
 }
 
-/** 作り物の下書き（作り物の文だけ。n で中身を変える。出典は集めた候補の id と社） */
-function draftOf(n: number, source: { cid: string; outlet: string }): TopicDraftInput {
+/** ちょうど n 字の作り物の文（頭の文に、作り物の説明を続け、終わりを「。」にする。connector/test/support/drafts.ts の fill と同じ） */
+function fill(head: string, n: number): string {
+  const tail = '作り物の説明が続きます。'
+  let s = head
+  while (Array.from(s).length < n) s += tail
+  return `${Array.from(s)
+    .slice(0, n - 1)
+    .join('')}。`
+}
+
+/** 1語の計画（見出しの語・いま話題か定番か・きっかけ・裏付けに読む発表の候補・分野） */
+interface WordPlan {
+  term: string
+  kind: 'trend' | 'staple'
+  trigger: WordDraftInput['trigger']
+  backing: string
+  field: Field
+}
+
+/**
+ * 作り物の言葉の下書き（作り物の文だけ。断られず、知らせる物も無い形。字数は決まりの範囲の中）。いま世界では の出典つきの文・どういうもの？
+ * の裏付けは、読んだ発表の候補（backing）
+ */
+function wordDraftOf(rank: number, p: WordPlan): WordDraftInput {
+  const c = p.backing
   return {
-    rank: n,
-    rankReason: `作り物の順位の理由${n}`,
-    region: 'jp',
-    genre: 'politics',
-    major: false,
-    headline: `作り物の見出し${n}　${source.outlet}の作り物の発表をまとめた`,
-    summary: `${source.outlet}は、作り物の制度の見直しについて作り物の検討会の議論をまとめた（${n}番目の作り物）。作り物の窓口の受け付けの時間を延ばす案などが示された。作り物の文で長さを足す。作り物の文で長さを足す。作り物の文で長さを足す。`,
-    conclusion: { label: 'settled', note: '作り物の見直しの案が示された', breaking: false },
-    soWhat: { life: null, system: '作り物の仕組みの説明', world: null, whyNews: null },
-    stakeholders: [],
-    view: { kind: 'none', noneReason: '発表された事実だけの作り物の話題のため' },
-    timeline: [{ when: new Date().toISOString().slice(0, 10), text: '作り物の検討会の議論がまとまった' }],
-    followUp: null,
-    terms:
-      n === 1
-        ? [
-            {
-              new: {
-                key: '作り物の通しの語',
-                term: '作り物の通しの語',
-                aliases: [],
-                explanation: '作り物の語の説明',
-                asOf: '2026-11',
-              },
-            },
-          ]
-        : [],
-    sources: [{ ref: source.cid, outlet: source.outlet }],
-    unverified: [],
-    emphasis: { summary: ['作り物の窓口'] },
+    rank,
+    kind: p.kind,
+    subject: 'term',
+    field: p.field,
+    word: { new: { key: p.term, term: p.term, aliases: [], reading: 'つくりもののご', asOf: null } },
+    reading: 'つくりもののご',
+    asOf: null,
+    oneLine: fill('作り物の制度の見直しの決め方を表す言葉', 35),
+    what: fill('作り物の役所が作り物の制度を見直す時の手順を指す、試しのための言葉です。', 230),
+    why: fill('作り物の制度が見直されると、作り物の窓口の受け付けの時間が変わるといわれます。', 320),
+    now: [
+      { t: 'checked', text: fill('作り物の役所は、作り物の発表をしたとしています。', 130), refs: [c] },
+      { t: 'ai', text: fill('作り物の制度の見直しは、ほかの作り物の町でも話し合われてきました。', 100) },
+      { t: 'point' },
+    ],
+    view: {
+      stances: [
+        {
+          name: fill('見直しを急ぐ作り物の立場', 12),
+          lean: 'change',
+          text: fill('早く見直せば、窓口の待ち時間が減る見込みです。', 120),
+          refs: [],
+        },
+        {
+          name: fill('今の制度を保つ作り物の立場', 12),
+          lean: 'keep',
+          text: fill('今の制度を直して使えば、費用を抑えられます。', 120),
+          refs: [],
+        },
+      ],
+      split: fill('費用と時間のどちらを先にするかで分かれます。', 40),
+      paths: [
+        { stance: 0, gain: fill('待ち時間が早く減ります。', 20), cost: fill('費用が多くかかります。', 20) },
+        { stance: 1, gain: fill('費用を抑えられます。', 20), cost: fill('待ち時間が長く続きます。', 20) },
+      ],
+      note: null,
+    },
+    related: [1, 2, 3, 4, 5].map((k) => {
+      const key = `作り物の通しの関連${rank}の${k}`
+      return { new: { key, term: key, aliases: [], line: fill(`作り物の語「${key}」の一行の説明で、`, 30) } }
+    }),
+    trigger: p.trigger,
+    backing: [c],
+    basis: { what: { by: 'sources', refs: [c] }, why: { by: 'ai', refs: [] } },
+    aiIsParty: false,
+    searchExtra: null,
+  }
+}
+
+/** 道具の答えに、記事への道しるべ（見張りの文字列・道しるべの URL の道）が出ていない */
+function expectNoGuide(texts: readonly string[]) {
+  expect(texts.length).toBeGreaterThan(10)
+  for (const t of texts) {
+    expect(t).not.toContain(GUIDE_SENTINEL)
+    expect(t).not.toContain('example.com/news/')
   }
 }
 
 /**
- * claude.ai の定期実行の代わりに、1つの回を流す: 回を始め、候補集めを待ち、候補の一覧から5本（〇〇省を先に）を読み、下書きを置き、
- * 読んでから照合済みにし、話題を足し（照合済み5本で門が開く）、最後に版を足す。試しの回は確かめだけ（書かない）
+ * claude.ai の定期実行の代わりに、1つの回を流す: 回を始め（aiAsOf を渡す）、候補集め（信号と発表）を待ち、候補の一覧から計画を立て、
+ * 1語ずつ下書きを置き、読んでから照合済みにし、言葉を足し（照合済み3語で門が開く）、最後に版を出す（見た信号の数はコネクタが数えるので
+ * 渡さない）。版の回は、門の手前で言葉を足せない事と、門より少ない版を出せない事も確かめる。試しの回は確かめだけ（書かない）。
+ * 呼んだ道具の答えは answers に入れる（道しるべが出ないかを後でまとめて見る）
  */
-async function runEdition(token: string, kind: 'edition' | 'trial') {
-  const begun = await callTool(token, 'topic_begin_run', { kind, model: FAKE_MODEL })
+async function runEdition(token: string, kind: 'edition' | 'trial', answers: string[]) {
+  const callRaw = async (name: string, args: Record<string, unknown>) => {
+    const r = await callTool(token, name, args)
+    answers.push(r.text)
+    return r
+  }
+  const begun = await callRaw('topic_begin_run', { kind, model: FAKE_MODEL, aiAsOf: AI_AS_OF })
   expect(begun.isError, begun.text).toBe(false)
+  expect(begun.text).toContain(`AI の知識の時点: ${AI_AS_OF}`)
   const runId = /runId: (r\d{12}-[0-9a-z]{4})/.exec(begun.text)![1]
-  const call = (name: string, args: Record<string, unknown> = {}) => callTool(token, name, { runId, ...args })
-  // 候補集め（コネクタの alarm で進む。作り物の出どころは1つのホストなので、取りに行く間（1秒）をあけて順に取る）
-  let readable = 0
+  const call = (name: string, args: Record<string, unknown> = {}) => callRaw(name, { runId, ...args })
+  // 候補集め（コネクタの alarm で進む。作り物の出どころは1つのホストなので、取りに行く間（1秒）をあけて順に取る）。終わった行は
+  // 「信号: 急上昇 n語・発表 n件・掘り下げの候補 n語」（読める候補の数ではない）
+  let counts = { signals: -1, notices: -1, deepen: -1 }
   await expect
     .poll(
       async () => {
         const s = await call('topic_status')
-        const m = /候補集め: 終わりました（読める候補 (\d+)件/.exec(s.text)
-        readable = m ? Number(m[1]) : -1
-        return readable
+        const m = /候補集め: 終わりました（信号: 急上昇 (\d+)語・発表 (\d+)件・掘り下げの候補 (\d+)語/.exec(s.text)
+        counts = m ? { signals: Number(m[1]), notices: Number(m[2]), deepen: Number(m[3]) } : counts
+        return m ? counts.notices : -1
       },
       { timeout: 120_000, intervals: [1_000] },
     )
-    .toBeGreaterThanOrEqual(5)
+    .toBeGreaterThanOrEqual(GATE)
+  expect(counts.signals).toBe(SIGNAL_COUNT)
   const list = await call('topic_list_candidates')
   expect(list.isError, list.text).toBe(false)
-  const names = new Set<string>(Object.values(FAKE_CREDIT_OUTLETS))
-  const cands = [...list.text.matchAll(/^(c\d{4}) (\S+)/gm)]
+  // 信号の行（語だけ。記事への道しるべは出ない）と、発表の行（府省・庁の作り物の社）
+  const signal = new RegExp(`^(c\\d{4}) 急上昇 [^\\n]*『${SIGNAL_WORD}』`, 'm').exec(list.text)?.[1]
+  expect(signal, list.text).toBeTruthy()
+  const notices = [...list.text.matchAll(/^(c\d{4}) (\S+) /gm)]
     .map((m) => ({ cid: m[1], outlet: m[2] }))
-    .filter((c) => names.has(c.outlet))
-  const picked = [
-    ...cands.filter((c) => c.outlet === FAKE_CREDIT_OUTLETS.site),
-    ...cands.filter((c) => c.outlet !== FAKE_CREDIT_OUTLETS.site && c.outlet !== FAKE_CREDIT_OUTLETS.ccBy),
-  ].slice(0, 5)
-  expect(picked.map((c) => c.outlet)).toContain(FAKE_CREDIT_OUTLETS.site)
-  expect(picked).toHaveLength(5)
+    .filter((c) => c.outlet !== '急上昇')
+  const site = notices.filter((c) => c.outlet === FAKE_CREDIT_OUTLETS.site)
+  const rss = notices.filter((c) => c.outlet === FAKE_CREDIT_OUTLETS.title || c.outlet === FAKE_CREDIT_OUTLETS.pdl)
+  expect(site.length).toBeGreaterThanOrEqual(2)
+  expect(rss.length).toBeGreaterThanOrEqual(1)
+  // 信号は本文の無い候補で、読まない
+  expect((await call('topic_read_article', { ref: signal })).text).toContain('本文の無い信号です')
+  // 1位は急上昇の語を見出しにした いま話題（きっかけは信号、裏付けは〇〇省の発表）・2位は〇〇省の発表をきっかけにした いま話題・
+  // 3位は RSS の形の社（△△庁・▽▽府）の発表を裏付けにした定番（その日の発表に出る基本の言葉）
+  const plans: WordPlan[] = [
+    { term: SIGNAL_WORD, kind: 'trend', trigger: signal!, backing: site[0].cid, field: 'society' },
+    { term: '作り物の通しの語2', kind: 'trend', trigger: site[1].cid, backing: site[1].cid, field: 'economy' },
+    { term: '作り物の通しの語3', kind: 'staple', trigger: { staple: 'basic', from: null }, backing: rss[0].cid, field: 'law' },
+  ]
   const drafts: string[] = []
-  for (const [i, c] of picked.entries()) {
-    const read = await call('topic_read_article', { ref: c.cid })
+  for (const [i, p] of plans.entries()) {
+    const read = await call('topic_read_article', { ref: p.backing })
     expect(read.isError, read.text).toBe(false)
-    const saved = await call('topic_save_draft', { model: FAKE_MODEL, topic: draftOf(i + 1, c) })
+    const saved = await call('topic_save_draft', { model: FAKE_MODEL, word: wordDraftOf(i + 1, p) })
     expect(saved.isError, saved.text).toBe(false)
     drafts.push(/(d:\d{2})/.exec(saved.text)![1])
   }
-  for (const d of drafts) {
+  for (const [i, d] of drafts.entries()) {
+    // 版の回: 照合済みが門（3語）に届く前は、言葉を足せない（何も書かない）
+    if (kind === 'edition' && i === GATE - 1) {
+      const early = await call('topic_add_words', { items: drafts.slice(0, i).map((draft, j) => ({ draft, rank: j + 1 })) })
+      expect(early.isError, early.text).toBe(true)
+      expect(early.text).toContain(`照合済みの下書きが${GATE}語そろうまで、言葉は足せません`)
+    }
     expect((await call('topic_get_draft', { draft: d })).isError).toBe(false)
     const checked = await call('topic_check_draft', { draft: d, model: FAKE_CHECK_MODEL, claims: 3, patches: [] })
     expect(checked.isError, checked.text).toBe(false)
   }
-  const added = await call('topic_add_topics', { items: drafts.map((draft, i) => ({ draft, rank: i + 1 })) })
+  const added = await call('topic_add_words', { items: drafts.map((draft, i) => ({ draft, rank: i + 1 })) })
   expect(added.isError, added.text).toBe(false)
-  const edition = await call('topic_add_edition', { order: drafts, candidateCount: readable, notChosen: [] })
+  const words = [...added.text.matchAll(/^- (p:[0-9a-z]{8})（d:\d{2}・順位 \d+）$/gm)].map((m) => m[1])
+  expect(words).toHaveLength(kind === 'edition' ? plans.length : 0)
+  // 版の回: 門より少ない言葉の版は出せない（辞書の束も書かない）
+  if (kind === 'edition') {
+    const short = await call('topic_add_edition', { order: words.slice(0, GATE - 1) })
+    expect(short.isError, short.text).toBe(true)
+    expect(short.text).toContain(`版の言葉は${GATE}語から出せます`)
+  }
+  // 見た信号の数（candidateCount）と選ばなかった見出し（notChosen）は渡さない（コネクタが数える）
+  const edition = await call('topic_add_edition', { order: kind === 'edition' ? words : drafts })
   expect(edition.isError, edition.text).toBe(false)
-  return { runId, picked, added: added.text, edition: edition.text }
+  return { runId, plans, counts, added: added.text, edition: edition.text }
 }
 
 test.beforeAll(async ({}, testInfo) => {
@@ -341,7 +443,7 @@ interface Connected {
 }
 
 test(
-  '本物のコネクタと: claude.ai の接続 → アプリで許可 → トークン → 道具（試しの回・版の回）→ トップに版と出典の表示 → 設定 → 書き込みの停止 → 2つ目の接続 → 名前を変える → 1つ解除 → すべて解除',
+  '本物のコネクタと: claude.ai の接続 → アプリで許可 → トークン → 道具（試しの回・版の回。信号と発表・門は3語・言葉と版）→ トップに版と、言葉の詳細にきっかけ・道しるべ・出典の表示（道具の答えに道しるべは出ない）→ 設定 → 書き込みの停止 → 2つ目の接続 → 名前を変える → 1つ解除 → すべて解除',
   { tag: ['@pc'] },
   async ({ browser }) => {
     test.setTimeout(420_000)
@@ -476,46 +578,84 @@ test(
     expect(status.isError, status.text).toBe(false)
     expect(lastLine(status.text)).toBe(thisConnection('接続1', 1))
 
+    // 道具の答え（Claude に渡る物）。記事への道しるべが出ないかを、まとめて見る
+    const answers: string[] = [status.text]
+
     // 試しの回: 版の回と同じ流れを通すが、クラウドには何も書かない
-    const trial = await runEdition(first.accessToken, 'trial')
-    expect(trial.picked).toHaveLength(5)
+    const trial = await runEdition(first.accessToken, 'trial', answers)
+    expect(trial.plans).toHaveLength(GATE)
+    expect(trial.added).toContain(`試しの回なので、クラウドには何も書きません（足すと: 言葉 ${GATE}語）`)
+    expect(trial.edition).toContain('試しの回なので、クラウドには何も書きません')
     expect(await adminDocIds(ownerUid, 'records')).toEqual([])
 
-    // 版の回: 辞書の束 → 話題 → 版をクラウドに足す
-    const real = await runEdition(first.accessToken, 'edition')
+    // 版の回: 言葉 → 版（辞書の束を同じ commit で）をクラウドに足す
+    const real = await runEdition(first.accessToken, 'edition', answers)
+    const seenSignals = real.counts.signals + real.counts.notices
+    expect(real.edition).toContain(`言葉 ${GATE}語`)
+    expect(real.edition).toContain(`見た信号の数: ${seenSignals}（急上昇の語と読める発表）`)
+    expect(real.edition).not.toContain(FAKE_MODEL)
     const docs = await adminDocIds(ownerUid, 'records')
     expect(docs.filter((d) => d.startsWith('termPacks:'))).toHaveLength(1)
-    expect(docs.filter((d) => d.startsWith('topics:'))).toHaveLength(5)
+    expect(docs.filter((d) => d.startsWith('topics:'))).toHaveLength(GATE)
     const editionDoc = docs.find((d) => d.startsWith('editions:'))!
     expect(editionDoc).toBeTruthy()
     expect(await adminStringField(`users/${ownerUid}/records/${editionDoc}`, 'device')).toBe('claude-connector')
-    // 〇〇省の話題の記録（出典の URL は作り物の出どころ）
-    const siteTopicDoc = (
-      await Promise.all(
-        docs
-          .filter((d) => d.startsWith('topics:'))
-          .map(async (d) => ({ d, json: (await adminStringField(`users/${ownerUid}/records/${d}`, 'json')) ?? '' })),
-      )
-    ).find((t) => t.json.includes(`${FAKE_CREDIT_OUTLETS.site}の作り物の発表をまとめた`))!
-    expect(siteTopicDoc).toBeTruthy()
-    const siteTopic = JSON.parse(siteTopicDoc.json) as { id: string; sources: Source[] }
-    expect(siteTopic.sources[0].url).toMatch(/^https:\/\/example\.com\/fake-ministry\/press\/\d+\.html$/)
-    const credit = creditText(siteTopic.sources[0], FAKE_OUTLETS)!
+    // 版の記録: 見た信号の数はコネクタが数えた数・選ばなかった見出しは無い・前に届けた語は無いので また話題に も無い
+    const editionJson = JSON.parse((await adminStringField(`users/${ownerUid}/records/${editionDoc}`, 'json'))!) as {
+      order: string[]
+      candidateCount: number | null
+      notChosen: unknown[]
+      again: unknown[]
+    }
+    expect(editionJson).toMatchObject({ candidateCount: seenSignals, notChosen: [], again: [] })
+    expect(editionJson.order).toHaveLength(GATE)
+    // 言葉の記録（json）。急上昇の語を見出しにした言葉は、きっかけが急上昇（語は見出しと同じ）・道しるべは表の物・出典は〇〇省の発表
+    interface WordJson {
+      id: string
+      word: string
+      kind: string
+      aiAsOf: string | null
+      trigger: Trigger
+      articles: GuideArticle[]
+      sources: Source[]
+    }
+    const words = await Promise.all(
+      docs
+        .filter((d) => d.startsWith('topics:'))
+        .map(async (d) => JSON.parse((await adminStringField(`users/${ownerUid}/records/${d}`, 'json')) ?? '{}') as WordJson),
+    )
+    expect(words.map((w) => w.word).sort()).toEqual(real.plans.map((p) => p.term).sort())
+    expect(words.map((w) => w.id).sort()).toEqual([...editionJson.order].sort())
+    for (const w of words) expect(w.aiAsOf, w.word).toBe(AI_AS_OF)
+    expect(words.find((w) => w.word === '作り物の通しの語3')?.kind).toBe('staple')
+    const trend = words.find((w) => w.word === SIGNAL_WORD)!
+    expect(trend).toBeTruthy()
+    expect(trend.kind).toBe('trend')
+    expect(trend.trigger).toMatchObject({ kind: 'trends', term: SIGNAL_WORD })
+    // 道しるべは、E2E の入口が信号に付けた物（見張りの文字列入り）。記録には入る（読み手の画面に出す）が、道具の答えには出ない
+    expect(trend.articles.map((a) => a.title)).toEqual([`作り物の記事の題 ${GUIDE_SENTINEL}-1`])
+    expect(trend.sources[0].url).toMatch(/^https:\/\/example\.com\/fake-ministry\/press\/\d+\.html$/)
+    expect(trend.sources[0].outlet).toBe(FAKE_CREDIT_OUTLETS.site)
+    const credit = creditText(trend.sources[0], FAKE_OUTLETS)!
     expect(credit).toContain('を加工して作成')
-    expect(real.edition).not.toContain(FAKE_MODEL)
+    expectNoGuide(answers)
 
-    // トップに版が出て、〇〇省の話題の詳細に出典の表示（連携を終えたタブは claude.ai に移ったので、アプリを開き直す）
+    // トップに版が出て、急上昇の語を見出しにした言葉の詳細に、拾ったきっかけ・記事への道しるべ・出典の表示（連携を終えたタブは
+    // claude.ai に移ったので、アプリを開き直す）
     const app = await context.newPage()
     await app.goto('/#/')
     await expect(app.getByTestId('top-page')).toBeVisible({ timeout: 30_000 })
-    const card = cardOf(app, siteTopic.id)
-    await expect(card).toBeVisible({ timeout: 60_000 })
-    await expect(card).toContainText(`${FAKE_CREDIT_OUTLETS.site}の作り物の発表をまとめた`)
-    await expect(card).toContainText(`出典: ${FAKE_CREDIT_OUTLETS.site}`)
-    expect(await app.evaluate((id) => window.__ts.openTopic(id), siteTopic.id)).toBe(true)
-    const detail = app.getByTestId('topic-detail')
+    for (const w of words) await expect(cardOf(app, w.id)).toBeVisible({ timeout: 60_000 })
+    const card = cardOf(app, trend.id)
+    await expect(card).toContainText(SIGNAL_WORD)
+    expect(await app.evaluate((id) => window.__ts.openTopic(id), trend.id)).toBe(true)
+    const detail = app.locator(`[data-testid="word-detail"][data-word-id="${trend.id}"]`)
     await expect(detail).toBeVisible()
-    await expect(detail.getByTestId('topic-credit').first()).toHaveText(credit)
+    await expect(detail.getByTestId('word-trigger')).toContainText(`「${SIGNAL_WORD}」`)
+    await expect(detail.getByTestId('word-article')).toHaveCount(1)
+    await expect(detail.getByTestId('word-article')).toContainText(`作り物の記事の題 ${GUIDE_SENTINEL}-1`)
+    await expect(detail.getByTestId('word-article')).toContainText('example.com')
+    await expect(detail.getByTestId('word-credit').first()).toHaveText(credit)
 
     // 設定の「Claude との連携」: コネクタの URL のコピー・連携の状態・接続の一覧
     const settings = app
@@ -540,13 +680,18 @@ test(
       .poll(async () => (await callTool(first.accessToken, 'topic_status')).text, { timeout: 90_000, intervals: [2_000] })
       .toContain('書き込み: 停止中')
     for (const kind of ['edition', 'correction'] as const) {
-      const refused = await callTool(first.accessToken, 'topic_begin_run', { kind, model: FAKE_MODEL })
+      const refused = await callTool(first.accessToken, 'topic_begin_run', {
+        kind,
+        model: FAKE_MODEL,
+        ...(kind === 'edition' ? { aiAsOf: AI_AS_OF } : {}),
+      })
       expect(refused.isError, kind).toBe(true)
       expect(refused.text).toContain('書き込みは停止中です')
     }
     const recent = await callTool(first.accessToken, 'topic_list_recent')
     expect(recent.isError, recent.text).toBe(false)
-    expect(recent.text).toContain(topicShortId(siteTopic.id))
+    expect(recent.text).toContain(topicShortId(trend.id))
+    expectNoGuide([...answers, recent.text])
 
     // 2つ目の接続（別の claude.ai のアカウントの見立て）。前の接続は切れない
     const second = await connect(page, 'oauth-state-two', async (form) => {
@@ -594,7 +739,7 @@ test(
     const still = await callTool(second.accessToken, 'topic_status')
     expect(still.status).toBe(200)
     expect(lastLine(still.text)).toBe(thisConnection('仕事用', 1))
-    expect((await callTool(second.accessToken, 'topic_list_recent')).text).toContain(topicShortId(siteTopic.id))
+    expect((await callTool(second.accessToken, 'topic_list_recent')).text).toContain(topicShortId(trend.id))
 
     // ［連携をすべて解除］: その場でコネクタは読めなくなり、claude.ai には接続し直しを求める（401）
     await settings.getByTestId('claude-unpair').click()

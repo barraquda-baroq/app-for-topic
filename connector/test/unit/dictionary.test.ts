@@ -5,7 +5,7 @@
 // 言葉の版（W4b。作り直しの設計の 2.7・2.9・4.2）: 語の読みと束に入れた rev・届けた語の表（term_words・term_links・term_deepen）は束の words
 // から書き、同じ束を2回当てても同じ形・版を足さずに終わった回の語は次の回で候補に残り prevDate が付かない・束の words は order の言葉だけ・
 // entries はまだ束に入っていない語だけ
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { termIdOf } from '../../../src/domain/ids'
 import type { TermPack, WordItem } from '../../../src/domain/types'
 import { dictionaryOf, liveTerms, resolveTermRef, termOverlapProblems } from '../../../src/domain/terms'
@@ -16,9 +16,6 @@ import { draftInput, draftSetup, fill, jst, newTerm } from '../support/drafts'
 import { OWNER } from '../support/harness'
 import { nodeSql } from '../support/nodeSql'
 import { beginRun, itemsOf, verifiedWords } from '../support/words'
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 const entry = (key: string, rev: number, over: Partial<TermEntry> = {}): TermEntry => ({
   termId: termIdOf(key),

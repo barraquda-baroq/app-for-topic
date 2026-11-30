@@ -3,8 +3,8 @@
 // （控え・refs・きっかけ・いま世界では・AI の見方・basis・同じ見出しの語・AI の知識の時点の無い回）・人の守り（〔問F〕の段・印の無い控えだけ・
 // basis.what.by が ai と mixed・what の refs・1回に2人目・定番の人・急上昇だけを元にした人・芸能・スポーツの人の週の数）・誤りの文と道具の答えに
 // 記事への道しるべ（題・社名・URL）・作り手の印が出ない（見張りの文字列）・読む（欄の道つき・資料の印で囲む・確かめる所の3段）・一覧。
-// 作り物だけ（〇〇省・example.com・△△ 太郎・fake-writer-model）。決まりの文（guide/select.ts）は W4c まで読み込みで落ちるので差し替える
-import { describe, expect, it, vi } from 'vitest'
+// 作り物だけ（〇〇省・example.com・△△ 太郎・fake-writer-model）
+import { describe, expect, it } from 'vitest'
 import { termIdOf } from '../../../src/domain/ids'
 import type { WordDraftInput } from '../../../src/domain/input'
 import { WORD_NORMS } from '../../../src/domain/limits'
@@ -46,8 +46,6 @@ import {
   WRITER,
 } from '../support/drafts'
 import { FAKE_SOURCES } from '../support/fakeNews'
-
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 type Setup = Awaited<ReturnType<typeof draftSetup>>
 
@@ -921,7 +919,7 @@ describe('下書きを読む（topic_get_draft）・一覧（topic_list_drafts�
     await save(s, draftInput(1))
     const l = await s.call('topic_list_drafts')
     expect(l.text).toContain(
-      `下書き 1本（1つの回に${DRAFTS_PER_RUN}本まで）・照合済み 0本（数の門の${WORD_NORMS.editionGate}本まであと ${WORD_NORMS.editionGate}本）`,
+      `下書き 1本（1つの回に${DRAFTS_PER_RUN}本まで）・照合済み 0語（数の門の${WORD_NORMS.editionGate}語まであと ${WORD_NORMS.editionGate}語）`,
     )
     expect(l.text).toContain('d:01 順位 1・照合待ち・照合 0回・知らせる物 0｜作り物の語1')
   })

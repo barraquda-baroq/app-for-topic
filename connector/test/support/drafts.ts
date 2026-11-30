@@ -13,6 +13,7 @@ import { FAKE_CREDIT_OUTLETS, FAKE_OUTLETS } from '../../../src/test/fixtures/fa
 import type { VaultCore } from '../../src/vault/core'
 import type { FetchWork } from '../../src/vault/runs'
 import type { CandidateRow, MaterialRow } from '../../src/vault/store'
+import { trendsPageUrl } from '../e2e/fakeSignals'
 import { FakeFirebase } from './fakeFirebase'
 import { fakeFetchWork, idleFetchWork } from './fakeNews'
 import { drainAlarms, pairedCore } from './harness'
@@ -102,8 +103,8 @@ export function seedMaterial(
   return { cid, url }
 }
 
-/** 急上昇の一覧のページの作り物の URL（作り物の急上昇の社 ▽▽トレンド のホスト） */
-export const trendsPageUrl = (n: number) => `${H}/fake-trends/trending?n=${n}`
+/** 急上昇の一覧のページの作り物の URL（作り物の急上昇の社 ▽▽トレンド のホスト。test/e2e/fakeSignals.ts と同じ物） */
+export { trendsPageUrl }
 
 /**
  * 急上昇の語の候補を差し替えで作る（W4b が candidates に kind・extra、store に guideLinks を足すまでの形。この回のこの cid だけを差し替え、

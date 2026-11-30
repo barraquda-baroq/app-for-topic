@@ -2,16 +2,13 @@
 // ふつうの文・1つの言葉に10件・同じ文は「もうある」・1つの回に版の回は3件・訂正だけの回は5件・1日10件・答えに全部出る（版の答えと作れなかった
 // 印の答え）。訂正する言葉を探す（topic_find_words。版・日付・枠・語で絞り、今ある訂正の文も返す。資料の印で囲む。道しるべは出さない）。
 // D21: 答えに作った時刻・回・モデルを出さない。作り物だけ（作り物の版 makeFakeEdition・fake-writer-model）
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { correctionIdOf, topicShortId } from '../../../src/domain/ids'
 import { fakeRecordsOf, makeFakeEdition } from '../../../src/test/fixtures/fakeEditions'
 import { CORRECTIONS_PER_DAY, CORRECTIONS_PER_RUN } from '../../src/vault/tools/write'
 import { FakeFirebase } from '../support/fakeFirebase'
 import { draftSetup, jst, seedMaterial, WRITER } from '../support/drafts'
 import { drainAlarms, OWNER, seedRecords } from '../support/harness'
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 /** 作り物の版を2つ置いた上で回を始める */
 async function withEditions(kind: 'edition' | 'correction', now = jst(14, 0), lose?: { commits: number }) {

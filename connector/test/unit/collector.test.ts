@@ -1,6 +1,6 @@
 // 候補集め（段階3の設計の 1.7 の (3)〜(9)・1.6）: 作り物の出どころ（test/support/fakeNews.ts）で、alarm の続き・窓・外して数える物・
 // 本文の先読み・気象庁の電文・Global Voices の全文・似た題の印・出どころの状態（試しの回だけ・robots.txt・403）・回の上限・probe の表
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { FAKE_OUTLETS } from '../../../src/test/fixtures/fakeOutlets'
 import type { FetchEnv } from '../../src/fetch/article'
 import { collectStep, inWindow } from '../../src/fetch/collector'
@@ -11,9 +11,6 @@ import { FakeFirebase } from '../support/fakeFirebase'
 import { fakeAtom, fakeQuakeTelegram } from '../fixtures/fakePages'
 import { fakeFetchWork, FakeNews, FAKE_SOURCES, seedFakeNews } from '../support/fakeNews'
 import { drainAlarms, pairedCore, seedRecords } from '../support/harness'
-
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
 
 /** 日本時間の時刻（2026-11-d h:m） */
 const jst = (h: number, m: number, d = 19) => Date.UTC(2026, 10, d, h - 9, m)
@@ -101,6 +98,11 @@ describe('候補集め（作り物の出どころ）', () => {
     expect(t).toMatch(/▲▲台: .*種類で外した 1/)
     expect(t).toMatch(/▲▲台: .*条件で外した 1/)
     expect(t).toMatch(/□□ボイス: 取れた 1・.*別の条件 1.*著者なし 1|□□ボイス: 取れた 1・.*著者なし 1.*別の条件 1/)
+    // 発表を出さない信号だけの出どころ（本文のホストが無い作り物の急上昇の社）は、発表の数の行に並べない（状態は topic_status に出る）
+    const trends = FAKE_SOURCES.find((x) => x.id === 'fake-trends')!
+    expect(trends.hosts.body).toEqual([])
+    expect(t).not.toContain(`- ${trends.outlet}: `)
+    expect((await s.core.callTool('topic_status', {}, { grant: s.grant })).text).toContain(`- ${trends.outlet}: `)
     // 本文は出さない
     expect(t).not.toContain('作り物の検討会での議論')
     // 名乗りはコネクタの名前・転送は自分でたどる
@@ -471,7 +473,7 @@ describe('probe（試しの回）', () => {
     const runId = await collect(s, {
       kind: 'trial',
       probe: 'terms',
-      skip: ['fake-rss', 'fake-anchor', 'fake-met', 'fake-voices'],
+      skip: ['fake-rss', 'fake-anchor', 'fake-met', 'fake-voices', 'fake-trends'],
     })
     const terms = s.news.urls().filter((u) => !u.endsWith('robots.txt') && !u.endsWith('tdmrep.json'))
     expect(terms).toEqual(['https://example.com/fake-ministry/terms.html', 'https://example.com/fake-ministry/terms.html'])

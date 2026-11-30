@@ -114,6 +114,7 @@ describe('規約のページの見張り', () => {
       'https://example.com/fake-agency/rss-terms.html',
       'https://example.com/fake-ministry/terms.html',
       'https://example.com/fake-office/rss-terms.html',
+      'https://example.com/fake-trends/terms.html',
       'https://example.com/fake-voices/terms.html',
     ])
     expect(s.core.store.termsWatch('https://example.com/fake-ministry/terms.html')!.state).toBe('same')

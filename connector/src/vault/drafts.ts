@@ -45,7 +45,7 @@ import {
 import { stableStringify } from '../../../src/domain/equal'
 import { parseEditionId, termIdOf } from '../../../src/domain/ids'
 import type { DraftPatch, PatchWhy, WordDraftInput } from '../../../src/domain/input'
-import { addDaysToDate } from '../../../src/domain/jst'
+import { addDaysToDate, RETENTION_DAYS } from '../../../src/domain/jst'
 import { isKnownTerm } from '../../../src/domain/known'
 import { RECORD_LIMITS, WORD_NORMS } from '../../../src/domain/limits'
 import { outletEntryOf, type OutletDirectory } from '../../../src/domain/outlets'
@@ -526,9 +526,11 @@ export function safeProblems(problems: readonly Problem[]): Problem[] {
 
 // ---------- 組み立て ----------
 
-/** 前に届けた語の誤りの文（validate の prevDate の決まり。書く係は prevDate を書かないので、欄の名前を引かずに、することを返す） */
-export const PREV_DATE_TEXT =
-  '前に見出しとして届けた語です（同じ日の前の版で届けた語と、定番の言葉は書き直しません）。ほかの語を選んでください（信号に出ていれば、コネクタが版の「また話題に」の行にします）'
+/**
+ * 前に届けた語の誤りの文（validate の prevDate の決まり。同じ日の前の版で届けた語・定番での書き直し・30日の内の いま話題 の書き直しの、
+ * どれでも同じ文。書く係は prevDate を書かないので、欄の名前を引かずに、することを返す）
+ */
+export const PREV_DATE_TEXT = `前に見出しとして届けた語です（定番の言葉としては書き直しません。いま話題としては、前に届けた日から${RETENTION_DAYS}日あけた時だけ書き直します。同じ日の前の版で届けた語も届けた語です）。ほかの語を選んでください（信号に出ていれば、コネクタが版の「また話題に」の行にします）`
 
 /** 定番で届けた語の書き直しの誤りの文（〔問I〕の A） */
 export const STAPLE_AGAIN_TEXT =

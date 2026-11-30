@@ -254,11 +254,11 @@ export const topicAddWords: ToolHandler = async (core, args, ctx) => {
   if (!items.length || items.length > ADD_WORDS_MAX)
     throw new ConnectorError('invalid', `items に足す照合済みの下書き（{ draft, rank }）を1〜${ADD_WORDS_MAX}件渡してください。`)
   const gate = verifiedCount(core.store, run.runId)
-  const gateNote = `照合済み ${gate.verified}本（数の門は${WORD_NORMS.editionGate}本）`
+  const gateNote = `照合済み ${gate.verified}語（数の門は${WORD_NORMS.editionGate}語）`
   if (gate.left && !trial)
     throw new ConnectorError(
       'draft_state',
-      `照合済みの下書きが${WORD_NORMS.editionGate}本そろうまで、言葉は足せません（${gateNote}。何も書いていません）。照合を待つか、そろわなければ作れなかった印（topic_add_edition_fail）を足してください。`,
+      `照合済みの下書きが${WORD_NORMS.editionGate}語そろうまで、言葉は足せません（${gateNote}。何も書いていません）。照合を待つか、そろわなければ作れなかった印（topic_add_edition_fail）を足してください。`,
     )
   const skipped: AddStructured['skipped'] = []
   const picked: { draft: DraftRow; rank: number }[] = []
@@ -392,7 +392,7 @@ export const topicAddWords: ToolHandler = async (core, args, ctx) => {
   if (out.failed) lines.push(`途中の組が書けませんでした: ${out.failed}`)
   lines.push(
     remaining
-      ? `照合済みの残り ${remaining}本。全部足したら topic_add_edition（order は p:… か d:…。辞書の束・また話題に はコネクタが作ります）`
+      ? `照合済みの残り ${remaining}語。全部足したら topic_add_edition（order は p:… か d:…。辞書の束・また話題に はコネクタが作ります）`
       : '照合済みの下書きは全部足しました。次: topic_add_edition（order は p:… か d:…。辞書の束・また話題に はコネクタが作ります）',
   )
   return withStructured(

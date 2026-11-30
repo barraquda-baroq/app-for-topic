@@ -6,10 +6,10 @@
 import { jstDateTimeOf } from '../../domain/jst'
 import { publishedAtText } from '../../domain/fixedTexts'
 
-/** Claude（コネクタ）ができること（足すだけ。読むのは版の記録の一部） */
+/** Claude（コネクタ）ができること（足すだけ。読むのは版の記録の一部。言葉の版の言葉。作り直しの設計の 9.2 の W4c） */
 export const CLAUDE_CAN: readonly string[] = [
-  '版・話題・辞書・作れなかった印・訂正を足す',
-  '前の版の話題・辞書・「知ってる」語を読む',
+  '版・言葉・辞書・作れなかった印・訂正を足す',
+  '前の版の言葉・辞書・「知ってる」語を読む',
 ]
 
 /** Claude（コネクタ）ができないこと */
@@ -25,15 +25,15 @@ export const CLAUDE_TOOLS: readonly { name: string; title: string }[] = [
   { name: 'topic_get_guide', title: '決まりを読む' },
   { name: 'topic_list_candidates', title: '候補を見る' },
   { name: 'topic_read_article', title: '資料を読む' },
-  { name: 'topic_list_recent', title: '前の版の話題を見る' },
-  { name: 'topic_lookup_terms', title: '用語を辞書で引く' },
-  { name: 'topic_find_topics', title: '訂正する話題を探す' },
+  { name: 'topic_list_recent', title: '前の版の言葉を見る' },
+  { name: 'topic_lookup_terms', title: '語を辞書で引く' },
+  { name: 'topic_find_words', title: '訂正する言葉を探す' },
   { name: 'topic_list_drafts', title: '下書きの一覧を見る' },
   { name: 'topic_get_draft', title: '下書きを読む' },
   { name: 'topic_begin_run', title: '回を始める' },
   { name: 'topic_save_draft', title: '下書きを置く' },
   { name: 'topic_check_draft', title: '照合の結果を当てる' },
-  { name: 'topic_add_topics', title: '話題を足す' },
+  { name: 'topic_add_words', title: '言葉を足す' },
   { name: 'topic_add_edition', title: '版を出す' },
   { name: 'topic_add_edition_fail', title: '作れなかった印を足す' },
   { name: 'topic_add_correction', title: '訂正を足す' },
@@ -48,13 +48,13 @@ export const TOOL_ALLOW_TITLE = 'claude.ai のツールの許可は、全部「�
 export const TOOL_ALLOW_NOTES: readonly string[] = [
   '定期実行は人のいない間に動くので、ツールごとの確かめで止まらないようにします。',
   '消す・直すツールはありません（足すツールと読むツールだけです）。',
-  'ただし、足した物は誰も消せません（話題と訂正は30日で消え、辞書はずっと残ります）。',
+  'ただし、足した物は誰も消せません（言葉と訂正は30日で消え、辞書はずっと残ります）。',
   'つないだ後は、同じ claude.ai のアカウントのすべてのチャットとセッションに Topic Studio のツールが出ます。',
 ]
 
 /** 「書き込みを許可」の説明（連携の画面。すべての接続に効く1つ） */
 export const WRITES_HINT =
-  '（Claude が版・話題・辞書・作れなかった印・訂正を足せます。消す・直すはできません。後から 設定 → Claude との連携 で止められます）'
+  '（Claude が版・言葉・辞書・作れなかった印・訂正を足せます。消す・直すはできません。後から 設定 → Claude との連携 で止められます）'
 
 /** 接続の一覧の日時（「2026年11月19日 10:00」。日本時間） */
 export function connectionTimeText(ms: number | null): string {

@@ -46,9 +46,6 @@ import { fakeFetchWork, FakeNews } from '../support/fakeNews'
 import { GUIDE_SENTINEL, seedSignal } from '../support/words'
 import { clearFirestore, drainAlarms, emuRules, EMU_PROJECT, makeVault, prodRules, useRules } from './harness'
 
-// 決まりの文（guide/select.ts）は言葉の版に書き直すまで読み込めないので差し替える（test/support/guideStub.ts。W4c で外す）
-vi.mock('../../src/guide/select', async () => (await import('../support/guideStub')).selectGuideStub())
-
 beforeAll(async () => {
   await useRules(prodRules)
 })

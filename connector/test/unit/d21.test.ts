@@ -1,11 +1,17 @@
 // D21（個人に合わせない・読み手の情報を出さない。設計の 1.10・1.3・1.6・7.）: コネクタは既読の置き場 private を作らず読まない・
 // どの答えにも記録の作った時刻・回・モデルを出さない・枠は数で出さない・回の1日の上限は種類を分けない合計で、断る答えに種類ごとの数が
-// 出ない・回の覚え書きは期限で消える・ログに回の種類・回の id・モデルが出ない（event の名前も種類で分けない）
+// 出ない・回の覚え書きは期限で消える・ログに回の種類・回の id・モデルが出ない（event の名前も種類で分けない）。
+// 言葉の版（作り直しの設計の 9.2 の W4c）: 16の道具を全部1つの流れで呼び、どの答えにも、記事への道しるべ（題・社名・URL）・知らせの
+// 受け口（W8 で足す置き場の作り物）・既読・押した事（「知ってる」を押した時刻）が出ない事を、1つのテストでまとめて見る
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { termIdOf } from '../../../src/domain/ids'
 import { fakeRecordsOf, FAKE_MODEL, makeFakeMonth } from '../../../src/test/fixtures/fakeEditions'
+import { TOOL_NAMES } from '../../src/mcp/tools'
+import { GUIDE_SENTINEL } from '../e2e/fakeSignals'
+import { runAllTools } from '../support/allTools'
 import { FakeFirebase } from '../support/fakeFirebase'
 import { drainAlarms, OWNER, pairedCore, seedRecords } from '../support/harness'
 
@@ -88,6 +94,87 @@ describe('答えに出さない物', () => {
         expect(t).not.toContain(r.runId)
         expect(t).not.toContain(String(r.createdAt))
       }
+    }
+  })
+})
+
+describe('16の道具の答え（全部をまとめて）', () => {
+  /** 既読・受け口の見張りの文字列（Claude が読めない置き場の作り物） */
+  const READ_SENTINEL = 'SENTINEL-READ-51e8'
+  const PUSH_SENTINEL = 'SENTINEL-PUSH-0b72'
+  /** 「知ってる」を押した時刻（作り物。記録の createdAt・updatedAt） */
+  const PRESSED_AT = Date.UTC(2026, 10, 17, 2, 34, 56, 789)
+  const KNOWN = '作り物の知ってる語'
+
+  it('16の道具を全部呼んでも、どの答えにも記事への道しるべ・知らせの受け口・既読・押した事（押した時刻）が出ない', async () => {
+    const run = await runAllTools({
+      setup: (fake) => {
+        // 既読（Claude が読めない置き場）。読んだ言葉の id に見張りの文字列
+        fake.putRecord(
+          OWNER,
+          'reads',
+          {
+            id: '2026-11-18-20',
+            v: 1,
+            createdAt: PRESSED_AT,
+            updatedAt: PRESSED_AT,
+            by: 'user',
+            ai: null,
+            editionId: '2026-11-18-20',
+            topicIds: [READ_SENTINEL],
+            seen: true,
+          } as never,
+          { place: 'private' },
+        )
+        // 知らせの受け口の作り物（W8 で足す。Claude が読めない置き場に置く物）
+        fake.putRecord(
+          OWNER,
+          'reads',
+          {
+            id: 'push-device-1',
+            v: 1,
+            createdAt: PRESSED_AT,
+            updatedAt: PRESSED_AT,
+            by: 'user',
+            ai: null,
+            endpoint: `https://push.example.com/${PUSH_SENTINEL}`,
+            keys: { p256dh: PUSH_SENTINEL, auth: PUSH_SENTINEL },
+          } as never,
+          { place: 'private' },
+        )
+        // 「知ってる」（Claude が読める。語と知ってるかは答えに出てよいが、押した時刻は出さない）
+        fake.putRecord(OWNER, 'knownTerms', {
+          id: termIdOf(KNOWN),
+          v: 1,
+          createdAt: PRESSED_AT,
+          updatedAt: PRESSED_AT,
+          by: 'user',
+          ai: null,
+          term: KNOWN,
+          asOf: null,
+          on: true,
+        } as never)
+      },
+    })
+    // 16の道具を全部呼んだ（足す道具は成功の答え。断られた答えも含めて見る）
+    expect(new Set(run.answers.map((a) => a.tool))).toEqual(new Set(TOOL_NAMES))
+    expect(TOOL_NAMES).toHaveLength(16)
+    for (const tool of [
+      'topic_save_draft',
+      'topic_check_draft',
+      'topic_add_words',
+      'topic_add_edition',
+      'topic_add_edition_fail',
+      'topic_add_correction',
+    ])
+      expect(run.answers.filter((a) => a.tool === tool && !a.isError).length, tool).toBeGreaterThan(0)
+    // 「知ってる」の語を引いた答えはある（読める物は読める）
+    const lookup = await run.s.core.callTool('topic_lookup_terms', { words: [KNOWN] }, { grant: run.s.grant })
+    expect(lookup.text).toContain('知ってる')
+    const pressed = [String(PRESSED_AT), new Date(PRESSED_AT).toISOString(), '2026-11-17T02:34', '11/17 11:34', '11:34:56']
+    for (const a of [...run.answers, { tool: 'topic_lookup_terms', text: lookup.text, isError: false }]) {
+      for (const bad of [GUIDE_SENTINEL, 'example.com/news/', READ_SENTINEL, PUSH_SENTINEL, 'push.example.com', ...pressed])
+        expect(a.text, `${a.tool}: ${bad}`).not.toContain(bad)
     }
   })
 })

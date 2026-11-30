@@ -5,6 +5,10 @@ import { DATA_MODEL } from '../../src/sync/appVersion'
 
 export { CONNECTOR_DEVICE } from '../../src/domain/types'
 
-/** コネクタの版（connector/package.json・package-lock.json の version と同じ。test/unit/basics.test.ts で確かめる） */
-export const CONNECTOR_VERSION = '0.1.0'
+/**
+ * コネクタの版（connector/package.json・package-lock.json の version と同じ。test/unit/basics.test.ts で確かめる）。頭の x.y はアプリの版
+ * （src/sync/appVersion.ts の APP_VERSION）とそろえる。言葉の版（2026-11 の方針替え。作り直しの設計の 9.2 の W4c）で、データの形を言葉の形に
+ * したので 0.1.0 → 0.2.0 に上げた
+ */
+export const CONNECTOR_VERSION = '0.2.0'
 export const CONNECTOR_MODEL: number = DATA_MODEL
